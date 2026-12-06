@@ -254,7 +254,7 @@ func run(ctx context.Context, debug bool, homePath, configPath string, allowEmpt
 
 	logger.InfoCF("agent", "Agent initialized", startupStatus.logFields)
 
-	runningServices, err := setupAndStartServices(cfg, agentLoop, msgBus, pidData.Token, listener)
+	runningServices, err := setupAndStartServices(cfg, agentLoop, msgBus, pidData.Token, configPath, listener)
 	if err != nil {
 		return err
 	}
@@ -454,6 +454,7 @@ func setupAndStartServices(
 	agentLoop *agent.AgentLoop,
 	msgBus *bus.MessageBus,
 	authToken string,
+	configPath string,
 	listener net.Listener,
 ) (_ *services, startErr error) {
 	runningServices := &services{}
@@ -532,6 +533,7 @@ func setupAndStartServices(
 
 	runningServices.authToken = authToken
 	runningServices.HealthServer = health.NewServer(authToken)
+	registerWeixinQR(runningServices.HealthServer, configPath)
 	runningServices.HealthServer.RegisterProtectedHandler(mcpStatusPath, mcpStatusHandler(agentLoop))
 	runningServices.HealthServer.RegisterProtectedHandler(subagentsStatusPath, subagentsStatusHandler(agentLoop))
 	registerCronHandlers(runningServices.HealthServer, runningServices.getCronService)

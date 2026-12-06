@@ -18,6 +18,7 @@ The separate workbench owns the dashboard REST API and the browser's authenticat
 | `GET` | `/pico/ws` | Pico channel WebSocket (only when the `pico` channel is enabled) | Pico token |
 | `GET`/`HEAD` | `/pico/media/{id}` | Attachment download (`content-disposition: inline` for images) | Pico token |
 | `POST` | `/webhook/line` | LINE channel webhook; path configurable via `LINE.webhook_path` | LINE signature |
+| `POST` | `/internal/weixin/qr` | Start or poll WeChat QR binding when Weixin support is built in | Gateway bearer token |
 
 Notes:
 
@@ -25,6 +26,8 @@ Notes:
 - **Reload status**: `generation` increases when a reload starts. Callers that triggered a reload can poll `/reload/status` until `generation` advances and `in_progress` is `false`; a non-empty `last_error` means the reload failed and the previous configuration is still active.
 - **Channel handlers**: HTTP-based channels register their own routes on the same server (for example the LINE webhook above). A channel that is not enabled does not expose its routes.
 - **Health probe** can run inside the gateway container. Use `picoclaw gateway health` to request `/health` over IPC. [Docker guide](../guides/docker.md)
+
+The workbench backend can send one QR request to `picoclaw auth weixin --json` through stdin when the gateway is stopped. That command and the private IPC handler share the same protocol. A `start` reply supplies QR display content and continuation state. A `poll` request passes that state back unchanged. The backend keeps the continuation outside browser responses. On confirmation the core saves the binding to its configuration and returns the status and account ID. The CLI can still present the interactive QR flow with `picoclaw auth weixin`.
 
 ## Pico WebSocket Protocol
 
