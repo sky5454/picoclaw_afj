@@ -278,7 +278,7 @@ That makes manual system flows, tests, and compatibility paths deterministic eve
 
 The repository also contains two unrelated route systems:
 
-- backend HTTP routes registered in `WebGUI: webgui/core/api/router.go`
+- backend HTTP routes registered in `WebGUI: webgui/backend/api/router.go`
 - frontend file routes under `WebGUI: webgui/frontend/src/routes/`
 
 Those are launcher implementation details.

@@ -275,7 +275,7 @@ Agent 分发和模型路由发生在不同位置：
 
 仓库里还存在两套和这里无关的“route”系统：
 
-- `WebGUI: webgui/core/api/router.go` 注册的后端 HTTP 路由
+- `WebGUI: webgui/backend/api/router.go` 注册的后端 HTTP 路由
 - `WebGUI: webgui/frontend/src/routes/` 下的前端文件路由
 
 它们属于 launcher 的实现细节，和本文描述的运行时路由系统是两回事。
