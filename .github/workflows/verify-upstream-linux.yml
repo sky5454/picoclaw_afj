@@ -1,0 +1,191 @@
+name: Linux verification for the upstream Core split
+
+on:
+  push:
+    branches:
+      - "codex/ci-linux-upstream-core-split-71a198b0"
+
+permissions:
+  contents: read
+
+env:
+  TARGET_SHA: "71a198b0020eb3f670dd49a6c71b3a583abe411e"
+  GUI_SHA: 7de2dcc6fe6bb705fb5ba747f7df4c1047667539
+  CGO_ENABLED: '0'
+  GOFLAGS: '-tags=goolm,stdjson'
+  GOWORK: 'off'
+
+jobs:
+  linux-core-and-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the exact Core candidate
+        uses: actions/checkout@v7
+        with:
+          repository: sky5454/picoclaw_afj
+          ref: "71a198b0020eb3f670dd49a6c71b3a583abe411e"
+          fetch-depth: 0
+          path: core-src
+          persist-credentials: false
+      - name: Check out the verified WebGUI server source
+        uses: actions/checkout@v7
+        with:
+          repository: sky5454/picoclaw_skygui
+          ref: 7de2dcc6fe6bb705fb5ba747f7df4c1047667539
+          path: gui-src
+          persist-credentials: false
+      - name: Verify commit identities and Linux runner permissions
+        run: |
+          set -euo pipefail
+          test "$(git -C core-src rev-parse HEAD)" = "$TARGET_SHA"
+          test "$(git -C gui-src rev-parse HEAD)" = "$GUI_SHA"
+          printf 'Core source: %s\nWebGUI source: %s\n' "$TARGET_SHA" "$GUI_SHA"
+          uname -srm
+          id
+          test "$(uname -s)" = Linux
+          test "$(id -u)" -ne 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core-src/go.mod
+          cache-dependency-path: |
+            core-src/go.sum
+            gui-src/webgui/go.sum
+      - name: Check the Core Makefile and package graph with no bundled or archived launcher
+        working-directory: core-src
+        run: |
+          set -euo pipefail
+          test ! -e bak/legacy-launcher
+          test -z "$(git ls-files -- bak/legacy-launcher)"
+          test ! -e web/backend
+          test ! -e web/frontend
+          test ! -e web/Makefile
+          make -n build-target TARGET=linux/amd64 > "$RUNNER_TEMP/core-make-target.txt"
+          if grep -Ei 'web/(backend|frontend)|legacy-launcher|(^|[ /])(pnpm|npm|vite|wails)( |$)' "$RUNNER_TEMP/core-make-target.txt"; then
+            echo 'Active Core build target refers to the bundled GUI'
+            exit 1
+          fi
+          make build
+          test -x build/picoclaw
+          go version -m build/picoclaw | sed -n '1,3p;/vcs.revision=/p;/vcs.modified=/p'
+          test "$(go version -m build/picoclaw | awk '$2 ~ /^vcs.revision=/ { sub(/^vcs.revision=/, "", $2); print $2 }')" = "$TARGET_SHA"
+          go list -mod=readonly ./... | sort > "$RUNNER_TEMP/core-packages.txt"
+          go list -mod=readonly -deps ./cmd/picoclaw | sort > "$RUNNER_TEMP/core-dependencies.txt"
+          if grep -E '(^github\.com/sipeed/picoclaw/(web(/backend|/frontend)?|bak/legacy-launcher)(/|$))|(^fyne\.io/systray(/|$))|(^github\.com/wailsapp/wails(/|$))' "$RUNNER_TEMP/core-packages.txt" "$RUNNER_TEMP/core-dependencies.txt"; then
+            echo 'The active Core module contains or imports the bundled GUI'
+            exit 1
+          fi
+          grep -q '^github.com/sipeed/picoclaw/cmd/picoclaw$' "$RUNNER_TEMP/core-packages.txt"
+          echo 'PASS: make build and the Core Go package graph work in a checkout with no bundled or archived launcher'
+      - name: Check the active GoReleaser configuration
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: check
+          workdir: core-src
+      - name: Run Core gateway and IPC regressions
+        working-directory: core-src
+        run: |
+          go test -count=1 -p 2 -parallel 2 ./pkg/gatewayipc ./pkg/health ./pkg/pid ./cmd/picoclaw/internal/gateway ./pkg/gateway
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Prepare the WebGUI package manager
+        run: corepack enable
+      - uses: actions/cache@v5
+        with:
+          path: ~/.local/share/pnpm/store
+          key: "${{ runner.os }}-webgui-pnpm-10-${{ hashFiles('gui-src/webgui/frontend/pnpm-lock.yaml') }}"
+      - name: Build the verified WebGUI archive and replace its sibling Core
+        run: |
+          set -euo pipefail
+          bash gui-src/webgui/build.sh "$RUNNER_TEMP/webgui-package"
+          mkdir -p "$RUNNER_TEMP/webgui-pair"
+          tar -xzf "$RUNNER_TEMP/webgui-package/PicoClaw-WebGUI-linux-amd64.tar.gz" -C "$RUNNER_TEMP/webgui-pair"
+          bundle="$RUNNER_TEMP/webgui-pair/PicoClaw-WebGUI-linux-amd64/bin"
+          install -m 0755 core-src/build/picoclaw "$bundle/picoclaw"
+          cmp core-src/build/picoclaw "$bundle/picoclaw"
+          sha256sum "$bundle/picoclaw-web" "$bundle/picoclaw"
+          go version -m "$bundle/picoclaw-web" | sed -n '1,3p;/sipeed\/picoclaw/p;/sky5454\/picoclaw_afj/p'
+      - name: Smoke-test first startup and restart with real WebGUI and candidate Core
+        run: |
+          set -euo pipefail
+          if command -v google-chrome >/dev/null; then
+            chrome=$(command -v google-chrome)
+          else
+            chrome=$(command -v chromium)
+          fi
+          "$chrome" --version
+          python3 - gui-src/webgui/scripts/linux-smoke.py "$RUNNER_TEMP/webgui-pair/PicoClaw-WebGUI-linux-amd64/bin" "$chrome" <<'PYTHON'
+          import http.client
+          import importlib.util
+          import json
+          import os
+          import pathlib
+          import socket
+          import sys
+
+          smoke_path, binaries, chrome = sys.argv[1:]
+          spec = importlib.util.spec_from_file_location("webgui_smoke", smoke_path)
+          smoke = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(smoke)
+          check_owned_gateway = smoke.check_gateway
+
+          class UnixHTTP(http.client.HTTPConnection):
+              def __init__(self, path):
+                  super().__init__("gateway.local", timeout=3)
+                  self.path = path
+
+              def connect(self):
+                  self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                  self.sock.settimeout(self.timeout)
+                  self.sock.connect(self.path)
+
+          def core_socket(pid):
+              proc = pathlib.Path("/proc", str(pid))
+              owned = set()
+              for fd in (proc / "fd").iterdir():
+                  try:
+                      value = os.readlink(fd)
+                  except FileNotFoundError:
+                      continue
+                  if value.startswith("socket:["):
+                      owned.add(value[8:-1])
+              for line in (proc / "net/unix").read_text().splitlines()[1:]:
+                  fields = line.split(maxsplit=7)
+                  if len(fields) == 8 and fields[6] in owned and fields[7].endswith(".sock"):
+                      candidate = pathlib.Path(fields[7])
+                      if candidate.is_socket():
+                          return candidate
+              raise AssertionError("could not locate the candidate Core's Unix IPC listener")
+
+          def check_ipc_auth(core, env, home, client, web):
+              pid = check_owned_gateway(core, env, home, client, web)
+              record = json.loads((home / ".picoclaw.pid").read_text())
+              endpoint = core_socket(pid)
+
+              def status(token):
+                  headers = {"Authorization": "Bearer " + token} if token else {}
+                  connection = UnixHTTP(str(endpoint))
+                  try:
+                      connection.request("GET", "/reload/status", headers=headers)
+                      response = connection.getresponse()
+                      payload = response.read()
+                      return response.status, payload
+                  finally:
+                      connection.close()
+
+              assert status("")[0] == 401
+              assert status("incorrect-synthetic-token")[0] == 401
+              result, payload = status(record["token"])
+              assert result == 200 and "generation" in json.loads(payload)
+              observed = json.loads(client.expect("GET", "/api/gateway/status"))
+              assert observed["gateway_version"] == record["version"]
+              print("PASS: packaged WebGUI reports candidate Core version and the private API requires its published bearer")
+              return pid
+
+          smoke.check_gateway = check_ipc_auth
+          sys.argv = [smoke_path, "binary", binaries, chrome]
+          smoke.main()
+          PYTHON
