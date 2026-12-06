@@ -14,12 +14,14 @@ import (
 	"net"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/time/rate"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -1543,8 +1545,7 @@ func (m *Manager) runWorker(ctx context.Context, name string, w *channelWorker) 
 				if i > 0 && !waitChunkSpacing(ctx) {
 					return
 				}
-				chunkMsg := msg
-				chunkMsg.Content = chunk
+				chunkMsg := outboundChunk(msg, chunk, i, len(chunks))
 				_, _ = m.sendWithRetry(ctx, name, w, chunkMsg)
 			}
 		case <-w.stop:
@@ -1555,6 +1556,14 @@ func (m *Manager) runWorker(ctx context.Context, name string, w *channelWorker) 
 			return
 		}
 	}
+}
+
+func outboundChunk(msg bus.OutboundMessage, content string, position, count int) bus.OutboundMessage {
+	msg.Content = content
+	if count > 1 && msg.DeliveryID != "" {
+		msg.DeliveryID = fmt.Sprintf("%s/%d", msg.DeliveryID, position)
+	}
+	return msg
 }
 
 func (m *Manager) finalizedStreamActiveForMessage(channelName string, msg bus.OutboundMessage) bool {
@@ -1623,6 +1632,9 @@ func (m *Manager) sendWithRetry(
 	w *channelWorker,
 	msg bus.OutboundMessage,
 ) ([]string, error) {
+	if msg.DeliveryID == "" {
+		msg.DeliveryID = uuid.NewString()
+	}
 	// Rate limit: wait for token
 	if err := w.limiter.Wait(ctx); err != nil {
 		// ctx canceled, shutting down
@@ -1980,6 +1992,22 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 	m.config.Store(cfg)
 
 	added, removed := compareChannelConfigs(m.channelConfigs, cfg.Channels)
+	for name, settings := range cfg.Channels {
+		// Retry a previously enabled channel whose factory could not create
+		// an instance, including a repaired or deselected plugin.
+		if settings.Enabled && m.channels[name] == nil && !slices.Contains(added, name) {
+			added = append(added, name)
+		}
+	}
+	for name, channel := range m.channels {
+		if slices.Contains(removed, name) {
+			continue
+		}
+		if aware, ok := channel.(interface{ NeedsReload(*config.Config) bool }); ok && aware.NeedsReload(cfg) {
+			removed = append(removed, name)
+			added = append(added, name)
+		}
+	}
 
 	// Build the config for the added channels before stopping anything: a
 	// failure here must leave the running channels untouched, because the
@@ -2178,8 +2206,7 @@ func (m *Manager) SendMessage(ctx context.Context, msg bus.OutboundMessage) erro
 			if i > 0 && !waitChunkSpacing(ctx) {
 				return ctx.Err()
 			}
-			chunkMsg := msg
-			chunkMsg.Content = chunk
+			chunkMsg := outboundChunk(msg, chunk, i, len(chunks))
 			if _, err := m.sendWithRetry(ctx, channelName, w, chunkMsg); err != nil {
 				return fmt.Errorf("send chunk %d/%d to %s:%s: %w",
 					i+1, len(chunks), channelName, outboundMessageChatID(msg), err)

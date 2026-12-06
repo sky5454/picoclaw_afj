@@ -2,6 +2,7 @@ package weixin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/plugins/channelwasm"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -26,8 +28,9 @@ type WeixinChannel struct {
 	api         *ApiClient
 	mediaClient *http.Client
 	config      *config.WeixinSettings
-	ctx         context.Context
+	pollMu      sync.Mutex
 	cancel      context.CancelFunc
+	pollDone    chan struct{}
 	bus         *bus.MessageBus
 	// contextTokens stores the last context_token per user (from_user_id → context_token).
 	// This is required by the iLink API to associate replies with the right chat session.
@@ -45,7 +48,30 @@ type WeixinChannel struct {
 }
 
 func init() {
-	channels.RegisterSafeFactory(config.ChannelWeixin, NewWeixinChannel)
+	channels.RegisterSafeFactoryFull(config.ChannelWeixin, newConfiguredWeixinChannel)
+}
+
+func newConfiguredWeixinChannel(
+	cfg *config.Config,
+	bc *config.Channel,
+	settings *config.WeixinSettings,
+	b *bus.MessageBus,
+) (channels.Channel, error) {
+	pkg, err := channelwasm.FindEnabled(cfg.Plugins, cfg.WorkspacePath(), config.ChannelWeixin)
+	if errors.Is(err, channelwasm.ErrNotEnabled) {
+		return NewWeixinChannel(bc, settings, b)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return newWasmWeixinChannel(bc, settings, b, pkg), nil
+}
+
+// NeedsReload enables an explicit switch to a Wasm package without a channel
+// settings change. A broken explicit selection is reported by the factory.
+func (c *WeixinChannel) NeedsReload(cfg *config.Config) bool {
+	_, err := channelwasm.FindEnabled(cfg.Plugins, cfg.WorkspacePath(), config.ChannelWeixin)
+	return !errors.Is(err, channelwasm.ErrNotEnabled)
 }
 
 // NewWeixinChannel creates a new WeixinChannel from config.
@@ -89,11 +115,32 @@ func NewWeixinChannel(
 }
 
 func (c *WeixinChannel) Start(ctx context.Context) error {
+	c.pollMu.Lock()
+	defer c.pollMu.Unlock()
+	if c.pollDone != nil {
+		select {
+		case <-c.pollDone:
+		default:
+			return errors.New("Weixin polling is already running or stopping")
+		}
+	}
+	release, err := acquireWeixinPoll(c.config)
+	if err != nil {
+		return err
+	}
 	logger.InfoC("weixin", "Starting Weixin channel")
-	c.ctx, c.cancel = context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
+	c.cancel = cancel
+	done := make(chan struct{})
+	c.pollDone = done
 	c.SetRunning(true)
 	c.restoreContextTokens()
-	go c.pollLoop(c.ctx)
+	go func() {
+		defer close(done)
+		defer release()
+		defer c.SetRunning(false)
+		c.pollLoop(runCtx)
+	}()
 	logger.InfoC("weixin", "Weixin channel started")
 	return nil
 }
@@ -141,11 +188,14 @@ func (c *WeixinChannel) persistContextTokens() {
 
 func (c *WeixinChannel) Stop(ctx context.Context) error {
 	logger.InfoC("weixin", "Stopping Weixin channel")
+	c.pollMu.Lock()
 	c.SetRunning(false)
+	done := c.pollDone
 	if c.cancel != nil {
 		c.cancel()
 	}
-	return nil
+	c.pollMu.Unlock()
+	return waitWeixinStop(ctx, done)
 }
 
 // pollLoop is the long-poll receive loop. It runs until ctx is canceled.
@@ -229,6 +279,9 @@ func (c *WeixinChannel) pollLoop(ctx context.Context) {
 			continue
 		}
 
+		if ctx.Err() != nil {
+			return
+		}
 		if isSessionExpiredStatus(resp.Ret, resp.Errcode) {
 			remaining := c.pauseSession("getupdates", resp.Ret, resp.Errcode, resp.Errmsg)
 			select {
@@ -357,9 +410,8 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 	}
 
 	metadata := map[string]string{
-		"from_user_id":  fromUserID,
-		"context_token": msg.ContextToken,
-		"session_id":    msg.SessionID,
+		"from_user_id": fromUserID,
+		"session_id":   msg.SessionID,
 	}
 
 	logger.DebugCF("weixin", "Received message", map[string]any{
@@ -382,12 +434,6 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 		MessageID: messageID,
 		Raw:       metadata,
 	}
-	if msg.ContextToken != "" {
-		inboundCtx.ReplyHandles = map[string]string{
-			"context_token": msg.ContextToken,
-		}
-	}
-
 	c.HandleInboundContext(ctx, fromUserID, content, mediaRefs, inboundCtx, sender)
 }
 
