@@ -17,8 +17,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
-	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/common"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
@@ -95,11 +95,11 @@ func (t *ImageGenerateTool) Execute(ctx context.Context, args map[string]any) *t
 	if modelCfg.APIKey() == "" {
 		return toolshared.ErrorResult(fmt.Sprintf("model %q has no API key configured", t.modelName))
 	}
-	protocol, modelID := providers.ExtractProtocol(modelCfg)
+	protocol, modelID := modelconfig.ExtractProtocol(modelCfg)
 	if strings.HasPrefix(strings.ToLower(modelID), protocol+"/") {
 		modelID = modelID[len(protocol)+1:]
 	}
-	apiBase := providers.ResolveAPIBase(modelCfg)
+	apiBase := modelconfig.ResolveAPIBase(modelCfg)
 	client := common.NewHTTPClient(modelCfg.Proxy)
 	client.Timeout = 3 * time.Minute
 	if client.Transport != nil {

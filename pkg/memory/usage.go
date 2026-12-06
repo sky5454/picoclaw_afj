@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
@@ -52,9 +52,9 @@ type usageCounterResetter interface {
 // usageRecord is the part of a persisted message that usage accounting reads.
 // Decoding skips the content, so message bodies are not kept.
 type usageRecord struct {
-	CreatedAt string               `json:"created_at"`
-	ModelName string               `json:"model_name"`
-	Usage     *providers.UsageInfo `json:"usage"`
+	CreatedAt string                   `json:"created_at"`
+	ModelName string                   `json:"model_name"`
+	Usage     *protocoltypes.UsageInfo `json:"usage"`
 }
 
 // messageID identifies a record across session files. Records written before
@@ -342,7 +342,7 @@ func (s *JSONLStore) ensureUsageTracked(sessionKey string, meta *SessionMeta) {
 
 // recordUsage folds a message that was just appended into the session counters.
 // Callers hold the session lock and have already appended msg to the file.
-func (s *JSONLStore) recordUsage(sessionKey string, meta *SessionMeta, msg providers.Message) {
+func (s *JSONLStore) recordUsage(sessionKey string, meta *SessionMeta, msg protocoltypes.Message) {
 	if !meta.UsageTracked {
 		s.ensureUsageTracked(sessionKey, meta)
 		return

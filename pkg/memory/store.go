@@ -2,8 +2,7 @@ package memory
 
 import (
 	"context"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 // Store defines an interface for persistent session storage.
@@ -13,11 +12,11 @@ type Store interface {
 	AddMessage(ctx context.Context, sessionKey, role, content string) error
 
 	// AddFullMessage appends a complete message (with tool calls, etc.) to a session.
-	AddFullMessage(ctx context.Context, sessionKey string, msg providers.Message) error
+	AddFullMessage(ctx context.Context, sessionKey string, msg protocoltypes.Message) error
 
 	// GetHistory returns all messages for a session in insertion order.
 	// Returns an empty slice (not nil) if the session does not exist.
-	GetHistory(ctx context.Context, sessionKey string) ([]providers.Message, error)
+	GetHistory(ctx context.Context, sessionKey string) ([]protocoltypes.Message, error)
 
 	// GetSummary returns the conversation summary for a session.
 	// Returns an empty string if no summary exists.
@@ -31,7 +30,7 @@ type Store interface {
 	TruncateHistory(ctx context.Context, sessionKey string, keepLast int) error
 
 	// SetHistory replaces all messages in a session with the provided history.
-	SetHistory(ctx context.Context, sessionKey string, history []providers.Message) error
+	SetHistory(ctx context.Context, sessionKey string, history []protocoltypes.Message) error
 
 	// Compact reclaims storage by physically removing logically truncated
 	// data. Backends that do not accumulate dead data may return nil.

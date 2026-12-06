@@ -383,44 +383,44 @@ func TestCreateProviderFromConfig_DefaultAPIBase(t *testing.T) {
 }
 
 func TestGetDefaultAPIBase_LiteLLM(t *testing.T) {
-	if got := getDefaultAPIBase("litellm"); got != "http://localhost:4000/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "litellm", got, "http://localhost:4000/v1")
+	if got := DefaultAPIBaseForProtocol("litellm"); got != "http://localhost:4000/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "litellm", got, "http://localhost:4000/v1")
 	}
 }
 
 func TestGetDefaultAPIBase_LMStudio(t *testing.T) {
-	if got := getDefaultAPIBase("lmstudio"); got != "http://localhost:1234/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "lmstudio", got, "http://localhost:1234/v1")
+	if got := DefaultAPIBaseForProtocol("lmstudio"); got != "http://localhost:1234/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "lmstudio", got, "http://localhost:1234/v1")
 	}
 }
 
 func TestGetDefaultAPIBase_GPT4Free(t *testing.T) {
-	if got := getDefaultAPIBase("gpt4free"); got != "http://localhost:1337/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "gpt4free", got, "http://localhost:1337/v1")
+	if got := DefaultAPIBaseForProtocol("gpt4free"); got != "http://localhost:1337/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "gpt4free", got, "http://localhost:1337/v1")
 	}
-	if got := getDefaultAPIBase("g4f"); got != "http://localhost:1337/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "g4f", got, "http://localhost:1337/v1")
+	if got := DefaultAPIBaseForProtocol("g4f"); got != "http://localhost:1337/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "g4f", got, "http://localhost:1337/v1")
 	}
 }
 
 func TestGetDefaultAPIBase_Venice(t *testing.T) {
-	if got := getDefaultAPIBase("venice"); got != "https://api.venice.ai/api/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "venice", got, "https://api.venice.ai/api/v1")
+	if got := DefaultAPIBaseForProtocol("venice"); got != "https://api.venice.ai/api/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "venice", got, "https://api.venice.ai/api/v1")
 	}
 }
 
 func TestGetDefaultAPIBase_NearAI(t *testing.T) {
-	if got := getDefaultAPIBase("nearai"); got != "https://cloud-api.near.ai/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "nearai", got, "https://cloud-api.near.ai/v1")
+	if got := DefaultAPIBaseForProtocol("nearai"); got != "https://cloud-api.near.ai/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "nearai", got, "https://cloud-api.near.ai/v1")
 	}
-	if got := getDefaultAPIBase("near-ai"); got != "https://cloud-api.near.ai/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "near-ai", got, "https://cloud-api.near.ai/v1")
+	if got := DefaultAPIBaseForProtocol("near-ai"); got != "https://cloud-api.near.ai/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "near-ai", got, "https://cloud-api.near.ai/v1")
 	}
 }
 
 func TestGetDefaultAPIBase_SiliconFlow(t *testing.T) {
-	if got := getDefaultAPIBase("siliconflow"); got != "https://api.siliconflow.cn/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "siliconflow", got, "https://api.siliconflow.cn/v1")
+	if got := DefaultAPIBaseForProtocol("siliconflow"); got != "https://api.siliconflow.cn/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "siliconflow", got, "https://api.siliconflow.cn/v1")
 	}
 }
 
@@ -577,8 +577,8 @@ func TestCreateProviderFromConfig_ModelScope(t *testing.T) {
 }
 
 func TestGetDefaultAPIBase_ModelScope(t *testing.T) {
-	if got := getDefaultAPIBase("modelscope"); got != "https://api-inference.modelscope.cn/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "modelscope", got, "https://api-inference.modelscope.cn/v1")
+	if got := DefaultAPIBaseForProtocol("modelscope"); got != "https://api-inference.modelscope.cn/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "modelscope", got, "https://api-inference.modelscope.cn/v1")
 	}
 }
 
@@ -605,8 +605,8 @@ func TestCreateProviderFromConfig_Novita(t *testing.T) {
 }
 
 func TestGetDefaultAPIBase_Novita(t *testing.T) {
-	if got := getDefaultAPIBase("novita"); got != "https://api.novita.ai/openai" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "novita", got, "https://api.novita.ai/openai")
+	if got := DefaultAPIBaseForProtocol("novita"); got != "https://api.novita.ai/openai" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "novita", got, "https://api.novita.ai/openai")
 	}
 }
 
@@ -700,14 +700,14 @@ func TestCreateProviderFromConfig_SiliconFlow(t *testing.T) {
 }
 
 func TestGetDefaultAPIBase_Mimo(t *testing.T) {
-	if got := getDefaultAPIBase("mimo"); got != "https://api.xiaomimimo.com/v1" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "mimo", got, "https://api.xiaomimimo.com/v1")
+	if got := DefaultAPIBaseForProtocol("mimo"); got != "https://api.xiaomimimo.com/v1" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "mimo", got, "https://api.xiaomimimo.com/v1")
 	}
 }
 
 func TestGetDefaultAPIBase_BytePlus(t *testing.T) {
-	if got := getDefaultAPIBase("byteplus"); got != "https://ark.ap-southeast.bytepluses.com/api/v3" {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q",
+	if got := DefaultAPIBaseForProtocol("byteplus"); got != "https://ark.ap-southeast.bytepluses.com/api/v3" {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q",
 			"byteplus", got, "https://ark.ap-southeast.bytepluses.com/api/v3")
 	}
 	if !IsSupportedModelProvider("byteplus") {
@@ -1171,19 +1171,19 @@ func TestCreateProviderFromConfig_CodingPlanAnthropic(t *testing.T) {
 
 func TestGetDefaultAPIBase_CodingPlanAnthropic(t *testing.T) {
 	expectedURL := "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic"
-	if got := getDefaultAPIBase("coding-plan-anthropic"); got != expectedURL {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "coding-plan-anthropic", got, expectedURL)
+	if got := DefaultAPIBaseForProtocol("coding-plan-anthropic"); got != expectedURL {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "coding-plan-anthropic", got, expectedURL)
 	}
-	if got := getDefaultAPIBase("alibaba-coding-anthropic"); got != expectedURL {
-		t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", "alibaba-coding-anthropic", got, expectedURL)
+	if got := DefaultAPIBaseForProtocol("alibaba-coding-anthropic"); got != expectedURL {
+		t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", "alibaba-coding-anthropic", got, expectedURL)
 	}
 }
 
 func TestGetDefaultAPIBase_QwenIntlAliases(t *testing.T) {
 	expectedURL := "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
 	for _, protocol := range []string{"qwen-intl", "qwen-international", "dashscope-intl"} {
-		if got := getDefaultAPIBase(protocol); got != expectedURL {
-			t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", protocol, got, expectedURL)
+		if got := DefaultAPIBaseForProtocol(protocol); got != expectedURL {
+			t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", protocol, got, expectedURL)
 		}
 	}
 }
@@ -1191,8 +1191,8 @@ func TestGetDefaultAPIBase_QwenIntlAliases(t *testing.T) {
 func TestGetDefaultAPIBase_QwenUSAliases(t *testing.T) {
 	expectedURL := "https://dashscope-us.aliyuncs.com/compatible-mode/v1"
 	for _, protocol := range []string{"qwen-us", "dashscope-us"} {
-		if got := getDefaultAPIBase(protocol); got != expectedURL {
-			t.Fatalf("getDefaultAPIBase(%q) = %q, want %q", protocol, got, expectedURL)
+		if got := DefaultAPIBaseForProtocol(protocol); got != expectedURL {
+			t.Fatalf("DefaultAPIBaseForProtocol(%q) = %q, want %q", protocol, got, expectedURL)
 		}
 	}
 }
@@ -1344,45 +1344,6 @@ func TestModelProviderOptions(t *testing.T) {
 				t.Fatalf("provider %q includes duplicate common_model %q", option.ID, model)
 			}
 			seenModels[model] = struct{}{}
-		}
-	}
-}
-
-func TestBuildModelProviderAliasMap(t *testing.T) {
-	aliases := buildModelProviderAliasMap()
-	if len(aliases) == 0 {
-		t.Fatal("buildModelProviderAliasMap() returned empty map")
-	}
-
-	seenAliases := make(map[string]string, len(aliases))
-	for provider, option := range modelProviderOptionsByName {
-		got, ok := aliases[provider]
-		if !ok {
-			t.Fatalf("canonical provider %q missing from alias map", provider)
-		}
-		if got != provider {
-			t.Fatalf("canonical provider %q mapped to %q", provider, got)
-		}
-		if existing, ok := seenAliases[provider]; ok {
-			t.Fatalf("canonical provider key %q collides with provider %q", provider, existing)
-		}
-		seenAliases[provider] = provider
-		for _, alias := range option.Aliases {
-			normalized := strings.ToLower(strings.TrimSpace(alias))
-			if normalized == "" {
-				t.Fatalf("provider %q includes empty alias", provider)
-			}
-			if existing, ok := seenAliases[normalized]; ok && existing != provider {
-				t.Fatalf("alias %q for provider %q collides with provider %q", alias, provider, existing)
-			}
-			seenAliases[normalized] = provider
-			got, ok := aliases[normalized]
-			if !ok {
-				t.Fatalf("alias %q for provider %q missing from alias map", alias, provider)
-			}
-			if got != provider {
-				t.Fatalf("alias %q normalized to %q, want %q", alias, got, provider)
-			}
 		}
 	}
 }

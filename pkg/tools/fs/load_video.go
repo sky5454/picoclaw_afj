@@ -22,8 +22,9 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
-	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/common"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -340,7 +341,7 @@ func (t *LoadVideoTool) analyze(ctx context.Context, file, mime, question string
 	if err != nil {
 		return "", fmt.Errorf("%w; set tools.load_video.model_name to a video-capable model_list entry", err)
 	}
-	protocol, modelID := providers.ExtractProtocol(mc)
+	protocol, modelID := modelconfig.ExtractProtocol(mc)
 	switch protocol {
 	case "anthropic", "anthropic-messages", "alibaba-coding-anthropic", "gemini", "bedrock",
 		"azure", "antigravity", "claude-cli", "codex-cli", "github-copilot":
@@ -349,7 +350,7 @@ func (t *LoadVideoTool) analyze(ctx context.Context, file, mime, question string
 				"set tools.load_video.model_name",
 			name, protocol)
 	}
-	apiBase := providers.ResolveAPIBase(mc)
+	apiBase := modelconfig.ResolveAPIBase(mc)
 	if apiBase == "" {
 		return "", fmt.Errorf("model %q has no api_base", name)
 	}
@@ -399,7 +400,7 @@ func (t *LoadVideoTool) analyze(ctx context.Context, file, mime, question string
 func postVideo(
 	ctx context.Context, client *http.Client, endpoint string, mc *config.ModelConfig,
 	prefix, file string, size int64,
-) (*providers.LLMResponse, error) {
+) (*protocoltypes.LLMResponse, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package mcp
 import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/mcp/dashboard"
 )
 
 func (m *Manager) publishServerEvent(
@@ -20,7 +21,7 @@ func (m *Manager) publishServerEvent(
 	if err != nil {
 		severity = runtimeevents.SeverityError
 	}
-	redactor := newServerRedactor(cfg)
+	redactor := dashboard.NewServerRedactor(cfg)
 	safeCfg := RedactServerConfig(cfg)
 	payload := serverEventPayload{
 		Server:    serverName,
@@ -46,7 +47,7 @@ func (m *Manager) publishToolDiscovered(serverName string, cfg config.MCPServerC
 	if m == nil || m.runtimeEvents == nil {
 		return
 	}
-	redactor := newServerRedactor(cfg)
+	redactor := dashboard.NewServerRedactor(cfg)
 	safeCfg := RedactServerConfig(cfg)
 	payload := serverEventPayload{
 		Server:  serverName,

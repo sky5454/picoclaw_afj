@@ -1,9 +1,8 @@
 package toolshared
 
 import (
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"strings"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 const (
@@ -47,7 +46,7 @@ type ToolResult struct {
 	// Messages holds the ephemeral session history after execution.
 	// Only populated by SubTurn executions; used by evaluator_optimizer
 	// to carry stateful worker context across evaluation iterations.
-	Messages []providers.Message `json:"-"`
+	Messages []protocoltypes.Message `json:"-"`
 
 	// ArtifactTags exposes local artifact paths back to the LLM in a structured
 	// form, e.g. "[file:/tmp/example.png]". This is used when a tool produced a

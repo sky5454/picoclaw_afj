@@ -6,12 +6,11 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 )
 
-const elevenLabsSupportedModelID = "scribe_v1"
-
 func ElevenLabsSupportedModelID() string {
-	return elevenLabsSupportedModelID
+	return modelconfig.ElevenLabsSupportedModelID
 }
 
 type Transcriber interface {

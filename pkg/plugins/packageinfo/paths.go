@@ -1,4 +1,4 @@
-package plugins
+package packageinfo
 
 import (
 	"fmt"
@@ -10,7 +10,7 @@ import (
 
 const maxPackageFile = 2 << 20
 
-func canonicalRoot(path string) (string, error) {
+func CanonicalRoot(path string) (string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
@@ -90,7 +90,7 @@ func ReadPackageFile(root, path string) ([]byte, error) {
 	return data, nil
 }
 
-func componentExists(root, name string) bool {
+func ComponentExists(root, name string) bool {
 	_, err := os.Lstat(filepath.Join(root, name))
 	return !os.IsNotExist(err)
 }

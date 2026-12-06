@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/memory"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
@@ -143,7 +143,7 @@ func (b *JSONLBackend) AddMessage(ctx context.Context, sessionKey, role, content
 }
 
 // AddFullMessage appends a complete message including tool calls.
-func (b *JSONLBackend) AddFullMessage(ctx context.Context, sessionKey string, msg providers.Message) error {
+func (b *JSONLBackend) AddFullMessage(ctx context.Context, sessionKey string, msg protocoltypes.Message) error {
 	sessionKey, err := b.resolveSessionKey(ctx, sessionKey)
 	if err != nil {
 		return err
@@ -155,7 +155,7 @@ func (b *JSONLBackend) AddFullMessage(ctx context.Context, sessionKey string, ms
 }
 
 // GetHistory returns the message history for the session.
-func (b *JSONLBackend) GetHistory(ctx context.Context, key string) ([]providers.Message, error) {
+func (b *JSONLBackend) GetHistory(ctx context.Context, key string) ([]protocoltypes.Message, error) {
 	key, err := b.resolveSessionKey(ctx, key)
 	if err != nil {
 		return nil, err
@@ -193,7 +193,7 @@ func (b *JSONLBackend) SetSummary(ctx context.Context, key, summary string) erro
 }
 
 // SetHistory replaces the full message history.
-func (b *JSONLBackend) SetHistory(ctx context.Context, key string, history []providers.Message) error {
+func (b *JSONLBackend) SetHistory(ctx context.Context, key string, history []protocoltypes.Message) error {
 	key, err := b.resolveSessionKey(ctx, key)
 	if err != nil {
 		return err

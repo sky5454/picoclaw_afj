@@ -1,7 +1,7 @@
 package routing
 
 import (
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 // defaultThreshold is used when the config threshold is zero or negative.
@@ -69,7 +69,7 @@ func New(cfg RouterConfig) *Router {
 // the primary model even when the text message is empty or trivial.
 func (r *Router) SelectModelWithMedia(
 	msg string,
-	history []providers.Message,
+	history []protocoltypes.Message,
 	primaryModel string,
 	hasMedia bool,
 ) (model string, usedLight bool, score float64) {

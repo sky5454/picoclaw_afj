@@ -6,11 +6,10 @@
 package usage
 
 import (
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // UnknownModel labels usage recorded before model names were persisted.
@@ -97,7 +96,7 @@ func (t *Totals) Merge(other Totals) {
 
 // addCall adds the counters of one provider call. Turns is left alone because
 // a turn can span several calls.
-func (t *Totals) addCall(u providers.UsageInfo) {
+func (t *Totals) addCall(u protocoltypes.UsageInfo) {
 	requests := u.Requests
 	if requests <= 0 {
 		requests = 1
@@ -115,8 +114,8 @@ func (t *Totals) addCall(u providers.UsageInfo) {
 
 // TokenUsage converts the aggregate to the transport shape shared with
 // outbound messages and the session API.
-func (t *Totals) TokenUsage() providers.TokenUsage {
-	return providers.TokenUsage{
+func (t *Totals) TokenUsage() protocoltypes.TokenUsage {
+	return protocoltypes.TokenUsage{
 		InputTokens:         t.InputTokens,
 		OutputTokens:        t.OutputTokens,
 		TotalTokens:         t.TotalTokens,
@@ -144,7 +143,7 @@ type Summary struct {
 // reports whether it carried any. A message whose turn used several models
 // carries a per-model split, which is attributed row by row; otherwise the
 // whole report belongs to model.
-func (s *Summary) AddMessage(model string, u providers.UsageInfo) bool {
+func (s *Summary) AddMessage(model string, u protocoltypes.UsageInfo) bool {
 	if len(u.ByModel) == 0 {
 		if !u.HasUsage() {
 			return false
@@ -169,7 +168,7 @@ func (s *Summary) AddMessage(model string, u providers.UsageInfo) bool {
 }
 
 // addModel adds one call to the totals and to the row of its model.
-func (s *Summary) addModel(model string, u providers.UsageInfo) {
+func (s *Summary) addModel(model string, u protocoltypes.UsageInfo) {
 	s.Totals.addCall(u)
 	row := s.row(model)
 	row.addCall(u)
@@ -216,7 +215,7 @@ func (s *Summary) SortModels() {
 
 // FromMessages aggregates the usage persisted on messages. It is the fallback
 // for session stores that do not keep running totals.
-func FromMessages(messages []providers.Message) Summary {
+func FromMessages(messages []protocoltypes.Message) Summary {
 	var summary Summary
 	for i := range messages {
 		if messages[i].Usage != nil {

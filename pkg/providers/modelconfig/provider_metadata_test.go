@@ -1,6 +1,9 @@
-package providers
+package modelconfig
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestProviderMetadataDerivedFields verifies that init() correctly populates
 // fields derived from the map literal: ID matches the map key, DefaultModelAllowed
@@ -40,6 +43,46 @@ func TestProviderMetadataDerivedFields(t *testing.T) {
 		}
 		if !opt.DefaultModelAllowed {
 			t.Errorf("provider %q: DefaultModelAllowed should be true", key)
+		}
+	}
+}
+
+func TestBuildModelProviderAliasMap(t *testing.T) {
+	aliases := buildModelProviderAliasMap()
+	if len(aliases) == 0 {
+		t.Fatal("buildModelProviderAliasMap() returned empty map")
+	}
+
+	seenAliases := make(map[string]string, len(aliases))
+	for _, option := range ModelProviderOptions() {
+		provider := option.ID
+		got, ok := aliases[provider]
+		if !ok {
+			t.Fatalf("canonical provider %q missing from alias map", provider)
+		}
+		if got != provider {
+			t.Fatalf("canonical provider %q mapped to %q", provider, got)
+		}
+		if existing, ok := seenAliases[provider]; ok {
+			t.Fatalf("canonical provider key %q collides with provider %q", provider, existing)
+		}
+		seenAliases[provider] = provider
+		for _, alias := range option.Aliases {
+			normalized := strings.ToLower(strings.TrimSpace(alias))
+			if normalized == "" {
+				t.Fatalf("provider %q includes empty alias", provider)
+			}
+			if existing, ok := seenAliases[normalized]; ok && existing != provider {
+				t.Fatalf("alias %q for provider %q collides with provider %q", alias, provider, existing)
+			}
+			seenAliases[normalized] = provider
+			got, ok := aliases[normalized]
+			if !ok {
+				t.Fatalf("alias %q for provider %q missing from alias map", alias, provider)
+			}
+			if got != provider {
+				t.Fatalf("alias %q normalized to %q, want %q", alias, got, provider)
+			}
 		}
 	}
 }

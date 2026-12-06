@@ -2,14 +2,13 @@ package session
 
 import (
 	"context"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 // SessionReader reads conversation state for a session.
 type SessionReader interface {
 	// GetHistory returns the message history for the session.
-	GetHistory(ctx context.Context, key string) ([]providers.Message, error)
+	GetHistory(ctx context.Context, key string) ([]protocoltypes.Message, error)
 	// GetSummary returns the conversation summary, or "" when none is stored.
 	GetSummary(ctx context.Context, key string) (string, error)
 }
@@ -21,11 +20,11 @@ type SessionWriter interface {
 	// AddMessage appends a simple role/content message to the session.
 	AddMessage(ctx context.Context, sessionKey, role, content string) error
 	// AddFullMessage appends a complete message including tool calls.
-	AddFullMessage(ctx context.Context, sessionKey string, msg providers.Message) error
+	AddFullMessage(ctx context.Context, sessionKey string, msg protocoltypes.Message) error
 	// SetSummary replaces the conversation summary.
 	SetSummary(ctx context.Context, key, summary string) error
 	// SetHistory replaces the full message history.
-	SetHistory(ctx context.Context, key string, history []providers.Message) error
+	SetHistory(ctx context.Context, key string, history []protocoltypes.Message) error
 	// TruncateHistory keeps only the last keepLast messages.
 	TruncateHistory(ctx context.Context, key string, keepLast int) error
 }

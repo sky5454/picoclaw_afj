@@ -1,11 +1,10 @@
 package routing
 
 import (
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"regexp"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // lookbackWindow is the number of recent history entries scanned for tool calls.
@@ -42,7 +41,7 @@ type Features struct {
 // It is a pure function with no side effects. It makes no model or network
 // calls; the only allocations are small string buffers for attachment
 // detection (lowercasing, and stripping fenced code blocks when present).
-func ExtractFeatures(msg string, history []providers.Message) Features {
+func ExtractFeatures(msg string, history []protocoltypes.Message) Features {
 	return Features{
 		TokenEstimate:     estimateTokens(msg),
 		CodeBlockCount:    countCodeBlocks(msg),
@@ -111,7 +110,7 @@ func nextFence(s string) (int, string) {
 // countRecentToolCalls counts messages with tool calls in the last lookbackWindow
 // entries of history. It examines the ToolCalls field rather than parsing
 // the content string, so it is robust to any message format.
-func countRecentToolCalls(history []providers.Message) int {
+func countRecentToolCalls(history []protocoltypes.Message) int {
 	start := len(history) - lookbackWindow
 	if start < 0 {
 		start = 0

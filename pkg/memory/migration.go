@@ -4,22 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // jsonSession mirrors the legacy sessions/*.json schema for migration purposes.
 type jsonSession struct {
-	Key      string              `json:"key"`
-	Messages []providers.Message `json:"messages"`
-	Summary  string              `json:"summary,omitempty"`
-	Created  time.Time           `json:"created"`
-	Updated  time.Time           `json:"updated"`
+	Key      string                  `json:"key"`
+	Messages []protocoltypes.Message `json:"messages"`
+	Summary  string                  `json:"summary,omitempty"`
+	Created  time.Time               `json:"created"`
+	Updated  time.Time               `json:"updated"`
 }
 
 // MigrateFromJSON reads legacy sessions/*.json files from sessionsDir,

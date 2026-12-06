@@ -3,9 +3,8 @@ package utils
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"strings"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 type VisibleToolCall struct {
@@ -27,7 +26,7 @@ type VisibleToolCallExtraContent struct {
 }
 
 func BuildVisibleToolCalls(
-	toolCalls []providers.ToolCall,
+	toolCalls []protocoltypes.ToolCall,
 	maxArgsLen int,
 ) []VisibleToolCall {
 	if len(toolCalls) == 0 {
@@ -75,7 +74,7 @@ func BuildVisibleToolCalls(
 	return visible
 }
 
-func VisibleToolCallNameAndArguments(tc providers.ToolCall) (string, string) {
+func VisibleToolCallNameAndArguments(tc protocoltypes.ToolCall) (string, string) {
 	name := strings.TrimSpace(tc.Name)
 	argsJSON := ""
 	if tc.Function != nil {
@@ -92,7 +91,7 @@ func VisibleToolCallNameAndArguments(tc providers.ToolCall) (string, string) {
 	return name, strings.TrimSpace(argsJSON)
 }
 
-func VisibleToolCallArgumentsPreview(tc providers.ToolCall, maxLen int) string {
+func VisibleToolCallArgumentsPreview(tc protocoltypes.ToolCall, maxLen int) string {
 	_, argsJSON := VisibleToolCallNameAndArguments(tc)
 	if argsJSON == "" {
 		return ""

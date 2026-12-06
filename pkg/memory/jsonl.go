@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
-	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
@@ -806,17 +806,17 @@ func (s *JSONLStore) restoreRawJSONL(sessionKey string, data []byte, existed boo
 // the first `skip` lines without unmarshaling them. This avoids the
 // cost of json.Unmarshal on logically truncated messages.
 // Malformed trailing lines (e.g. from a crash) are silently skipped.
-func readMessages(path string, skip int) ([]providers.Message, error) {
+func readMessages(path string, skip int) ([]protocoltypes.Message, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return []providers.Message{}, nil
+		return []protocoltypes.Message{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("memory: open jsonl: %w", err)
 	}
 	defer f.Close()
 
-	var msgs []providers.Message
+	var msgs []protocoltypes.Message
 	scanner := bufio.NewScanner(f)
 	// Allow large lines for tool results (read_file, web search, etc.).
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
@@ -831,7 +831,7 @@ func readMessages(path string, skip int) ([]providers.Message, error) {
 		if lineNum <= skip {
 			continue
 		}
-		var msg providers.Message
+		var msg protocoltypes.Message
 		if err := json.Unmarshal(line, &msg); err != nil {
 			// Corrupt line — likely a partial write from a crash.
 			// Log so operators know data was skipped, but don't
@@ -851,7 +851,7 @@ func readMessages(path string, skip int) ([]providers.Message, error) {
 	}
 
 	if msgs == nil {
-		msgs = []providers.Message{}
+		msgs = []protocoltypes.Message{}
 	}
 	return msgs, nil
 }
@@ -881,7 +881,7 @@ func scanRetainedMessageLines(path string) (int, []int, error) {
 		}
 		rawCount++
 
-		var msg providers.Message
+		var msg protocoltypes.Message
 		if err := json.Unmarshal(line, &msg); err != nil {
 			continue
 		}
@@ -899,20 +899,20 @@ func scanRetainedMessageLines(path string) (int, []int, error) {
 func (s *JSONLStore) AddMessage(
 	_ context.Context, sessionKey, role, content string,
 ) error {
-	return s.addMsg(sessionKey, providers.Message{
+	return s.addMsg(sessionKey, protocoltypes.Message{
 		Role:    role,
 		Content: content,
 	})
 }
 
 func (s *JSONLStore) AddFullMessage(
-	_ context.Context, sessionKey string, msg providers.Message,
+	_ context.Context, sessionKey string, msg protocoltypes.Message,
 ) error {
 	return s.addMsg(sessionKey, msg)
 }
 
 // addMsg is the shared implementation for AddMessage and AddFullMessage.
-func (s *JSONLStore) addMsg(sessionKey string, msg providers.Message) error {
+func (s *JSONLStore) addMsg(sessionKey string, msg protocoltypes.Message) error {
 	if messageutil.IsTransientAssistantThoughtMessage(msg) {
 		return nil
 	}
@@ -979,7 +979,7 @@ func (s *JSONLStore) addMsg(sessionKey string, msg providers.Message) error {
 
 func (s *JSONLStore) GetHistory(
 	_ context.Context, sessionKey string,
-) ([]providers.Message, error) {
+) ([]protocoltypes.Message, error) {
 	l := s.sessionLock(sessionKey)
 	l.Lock()
 	defer l.Unlock()
@@ -1075,7 +1075,7 @@ func (s *JSONLStore) TruncateHistory(
 func (s *JSONLStore) SetHistory(
 	_ context.Context,
 	sessionKey string,
-	history []providers.Message,
+	history []protocoltypes.Message,
 ) error {
 	history = messageutil.FilterInvalidHistoryMessages(history)
 
@@ -1166,7 +1166,7 @@ func (s *JSONLStore) Compact(
 // rewriteJSONL atomically replaces the JSONL file with the given messages
 // using the project's standard WriteFileAtomic (temp + fsync + rename).
 func (s *JSONLStore) rewriteJSONL(
-	sessionKey string, msgs []providers.Message,
+	sessionKey string, msgs []protocoltypes.Message,
 ) error {
 	msgs = messageutil.FilterInvalidHistoryMessages(msgs)
 

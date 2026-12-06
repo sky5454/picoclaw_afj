@@ -1,9 +1,8 @@
 package utils
 
 import (
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"strings"
-
-	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 func normalizeToolFeedbackComparisonText(text string) string {
@@ -16,7 +15,7 @@ func normalizeToolFeedbackComparisonText(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-func ToolCallExplanationDuplicatesContent(content string, toolCalls []providers.ToolCall) bool {
+func ToolCallExplanationDuplicatesContent(content string, toolCalls []protocoltypes.ToolCall) bool {
 	normalizedContent := normalizeToolFeedbackComparisonText(content)
 	if normalizedContent == "" || len(toolCalls) == 0 {
 		return false

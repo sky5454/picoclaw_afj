@@ -2,49 +2,30 @@ package mcp
 
 import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"maps"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/mcp/dashboard"
 )
 
-// ConnectionState is the observable lifecycle state of a configured MCP server.
-type ConnectionState string
+type ConnectionState = dashboard.ConnectionState
 
 const (
-	ConnectionDisabled     ConnectionState = "disabled"
-	ConnectionDisconnected ConnectionState = "disconnected"
-	ConnectionConnecting   ConnectionState = "connecting"
-	ConnectionConnected    ConnectionState = "connected"
-	ConnectionError        ConnectionState = "error"
+	ConnectionDisabled     = dashboard.ConnectionDisabled
+	ConnectionDisconnected = dashboard.ConnectionDisconnected
+	ConnectionConnecting   = dashboard.ConnectionConnecting
+	ConnectionConnected    = dashboard.ConnectionConnected
+	ConnectionError        = dashboard.ConnectionError
 )
 
-// ServerStatus is a point-in-time runtime snapshot. Config and tool schemas are
-// intentionally kept internal to PicoClaw; API layers must convert this value to
-// DashboardServer before returning it to a browser.
-type ServerStatus struct {
-	Name   string
-	Config config.MCPServerConfig
-	State  ConnectionState
-	Error  string
-	Tools  []*sdkmcp.Tool
-}
+type ServerStatus = dashboard.ServerStatus[*sdkmcp.Tool]
 
 func cloneServerStatus(status ServerStatus) ServerStatus {
 	status.Tools = append([]*sdkmcp.Tool(nil), status.Tools...)
 	status.Config.Args = append([]string(nil), status.Config.Args...)
-	status.Config.Env = cloneStringMap(status.Config.Env)
-	status.Config.Headers = cloneStringMap(status.Config.Headers)
+	status.Config.Env = maps.Clone(status.Config.Env)
+	status.Config.Headers = maps.Clone(status.Config.Headers)
 	return status
-}
-
-func cloneStringMap(input map[string]string) map[string]string {
-	if input == nil {
-		return nil
-	}
-	result := make(map[string]string, len(input))
-	for key, value := range input {
-		result[key] = value
-	}
-	return result
 }
 
 func (m *Manager) setServerStatus(

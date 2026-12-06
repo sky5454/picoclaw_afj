@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 )
 
 // ModelOption is a selectable model as shown to the user.
@@ -54,9 +54,9 @@ func CollectModelOptions(cfg *config.Config) []ModelOption {
 
 		provider := strings.TrimSpace(model.Provider)
 		if provider == "" {
-			provider, _ = providers.SplitModelProviderAndID(model.Model, defaultProvider)
+			provider, _ = modelconfig.SplitModelProviderAndID(model.Model, defaultProvider)
 		} else {
-			provider = providers.NormalizeProvider(provider)
+			provider = modelconfig.NormalizeProvider(provider)
 		}
 
 		options = append(options, ModelOption{

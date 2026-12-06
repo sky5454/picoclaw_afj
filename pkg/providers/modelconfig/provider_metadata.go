@@ -1,9 +1,11 @@
-package providers
+package modelconfig
 
 import "strings"
 
+// ElevenLabsSupportedModelID is the model both configuration and the ElevenLabs transcriber support.
+const ElevenLabsSupportedModelID = "scribe_v1"
+
 // ModelProviderOption describes a canonical provider entry exposed to the Web UI.
-// It also serves as the backend-owned source of truth for shared provider metadata.
 type ModelProviderOption struct {
 	ID                  string   `json:"id"`
 	DisplayName         string   `json:"display_name,omitempty"`

@@ -67,60 +67,6 @@ func createCodexAuthProvider() (LLMProvider, error) {
 	), nil
 }
 
-// ExtractProtocol extracts the effective protocol and model identifier from a
-// model configuration.
-//
-// The explicit Provider field takes precedence. When Provider is empty, the
-// protocol is inferred from Model. Plain model names default to "openai".
-// Provider-prefixed models strip the first slash-separated segment from the
-// returned model ID.
-//
-// The returned protocol is normalized to the provider's canonical spelling.
-// Examples:
-//   - Model "openai/gpt-4o" -> ("openai", "gpt-4o")
-//   - Model "nvidia/z-ai/glm-5.1" -> ("nvidia", "z-ai/glm-5.1")
-//   - Provider "nvidia", Model "z-ai/glm-5.1" -> ("nvidia", "z-ai/glm-5.1")
-//   - Provider "openai", Model "openai/gpt-4o" -> ("openai", "openai/gpt-4o")
-//   - Provider "opencode-go", Model "opencode-go/glm-5.3-flash" ->
-//     ("opencode-go", "glm-5.3-flash")
-//   - Model "gpt-4o" -> ("openai", "gpt-4o")
-func ExtractProtocol(cfg *config.ModelConfig) (protocol, modelID string) {
-	if cfg == nil {
-		return "", ""
-	}
-
-	model := strings.TrimSpace(cfg.Model)
-	if provider := strings.TrimSpace(cfg.Provider); provider != "" {
-		protocol = NormalizeProvider(provider)
-		return protocol, normalizeExplicitModelID(protocol, model)
-	}
-	return SplitModelProviderAndID(model, "openai")
-}
-
-// normalizeExplicitModelID keeps the documented "model is sent verbatim with
-// an explicit provider" behavior for every provider except OpenCode Go. Its
-// model IDs are flat and routing depends on the vendor prefix, so a repeated
-// "opencode-go/" segment breaks both endpoint routing and upstream lookup.
-func normalizeExplicitModelID(protocol, model string) string {
-	if protocol != "opencode-go" {
-		return model
-	}
-	return normalizeOpenCodeGoModelID(model)
-}
-
-// ResolveAPIBase returns the configured API base, or the protocol default when
-// the model uses an HTTP-based provider family with a known default endpoint.
-func ResolveAPIBase(cfg *config.ModelConfig) string {
-	if cfg == nil {
-		return ""
-	}
-	if apiBase := strings.TrimSpace(cfg.APIBase); apiBase != "" {
-		return strings.TrimRight(apiBase, "/")
-	}
-	protocol, _ := ExtractProtocol(cfg)
-	return strings.TrimRight(getDefaultAPIBase(protocol), "/")
-}
-
 // CreateProviderFromConfig creates a provider based on the ModelConfig.
 // It uses ExtractProtocol to determine which provider to create.
 // Supported protocol families include OpenAI-compatible prefixes (e.g., openai, openrouter, groq),
@@ -157,7 +103,7 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		// OpenAI with API key
 		apiBase := cfg.APIBase
 		if apiBase == "" {
-			apiBase = getDefaultAPIBase(protocol)
+			apiBase = DefaultAPIBaseForProtocol(protocol)
 		}
 		if cfg.APIKey() == "" && requiresAPIKeyForEndpoint(protocol, apiBase) {
 			return nil, "", missingAPIKeyError(protocol, apiBase)
@@ -246,7 +192,7 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		// All other OpenAI-compatible HTTP providers
 		apiBase := cfg.APIBase
 		if apiBase == "" {
-			apiBase = getDefaultAPIBase(protocol)
+			apiBase = DefaultAPIBaseForProtocol(protocol)
 		}
 		if cfg.APIKey() == "" && requiresAPIKeyForEndpoint(protocol, apiBase) {
 			return nil, "", missingAPIKeyError(protocol, apiBase)
@@ -274,7 +220,7 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 	case "gemini":
 		apiBase := cfg.APIBase
 		if apiBase == "" {
-			apiBase = getDefaultAPIBase(protocol)
+			apiBase = DefaultAPIBaseForProtocol(protocol)
 		}
 		if cfg.APIKey() == "" && requiresAPIKeyForEndpoint(protocol, apiBase) {
 			return nil, "", missingAPIKeyError(protocol, apiBase)
@@ -293,7 +239,7 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		// Minimax requires reasoning_split: true in the request body
 		apiBase := cfg.APIBase
 		if apiBase == "" {
-			apiBase = getDefaultAPIBase(protocol)
+			apiBase = DefaultAPIBaseForProtocol(protocol)
 		}
 		if cfg.APIKey() == "" && requiresAPIKeyForEndpoint(protocol, apiBase) {
 			return nil, "", missingAPIKeyError(protocol, apiBase)
@@ -365,7 +311,7 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		// Alibaba Coding Plan with Anthropic-compatible API
 		apiBase := cfg.APIBase
 		if apiBase == "" {
-			apiBase = getDefaultAPIBase(protocol)
+			apiBase = DefaultAPIBaseForProtocol(protocol)
 		}
 		if cfg.APIKey() == "" {
 			return nil, "", fmt.Errorf("api_key is required for %q protocol (model: %s)", protocol, cfg.Model)
@@ -454,18 +400,13 @@ func finalizeProviderFromConfig(
 	return wrapped, modelID, nil
 }
 
-func isEmptyAPIKeyAllowed(protocol string) bool {
-	option, ok := modelProviderOptionForName(protocol)
-	return ok && option.EmptyAPIKeyAllowed
-}
-
 // requiresAPIKeyForEndpoint reports whether an empty api_key is invalid for the
 // given endpoint. Providers that explicitly support keyless local endpoints
 // (vllm, lmstudio, ollama, ...) keep working. For all others an empty key is
 // only accepted when api_base points at a custom endpoint, which may be a
 // keyless local proxy; the provider's official endpoint requires a key.
 func requiresAPIKeyForEndpoint(protocol, apiBase string) bool {
-	if isEmptyAPIKeyAllowed(protocol) {
+	if IsEmptyAPIKeyAllowedForProtocol(protocol) {
 		return false
 	}
 
@@ -474,7 +415,7 @@ func requiresAPIKeyForEndpoint(protocol, apiBase string) bool {
 		return true
 	}
 
-	defaultBase := strings.TrimRight(strings.TrimSpace(getDefaultAPIBase(protocol)), "/")
+	defaultBase := strings.TrimRight(strings.TrimSpace(DefaultAPIBaseForProtocol(protocol)), "/")
 	if defaultBase == "" {
 		return false
 	}
@@ -490,37 +431,4 @@ func missingAPIKeyError(protocol, apiBase string) error {
 			"set api_keys or use a keyless custom api_base",
 		protocol, apiBase,
 	)
-}
-
-// IsEmptyAPIKeyAllowedForProtocol reports whether a protocol allows requests
-// without api_key when using its default local endpoint.
-func IsEmptyAPIKeyAllowedForProtocol(protocol string) bool {
-	protocol = strings.ToLower(strings.TrimSpace(protocol))
-	return isEmptyAPIKeyAllowed(protocol)
-}
-
-// IsHTTPAPIProtocol reports whether a provider uses an HTTP API base in the
-// model configuration path. This excludes providers such as Bedrock, CLI
-// bridges, and OAuth-only managed providers even if they do not require an
-// explicit api_key field.
-func IsHTTPAPIProtocol(protocol string) bool {
-	protocol = NormalizeProvider(protocol)
-	option, ok := modelProviderOptionsByName[protocol]
-	return ok && option.httpAPI
-}
-
-// DefaultAPIBaseForProtocol returns the configured default API base for a protocol.
-// It returns empty string if the protocol has no default base.
-func DefaultAPIBaseForProtocol(protocol string) string {
-	protocol = strings.ToLower(strings.TrimSpace(protocol))
-	return getDefaultAPIBase(protocol)
-}
-
-// getDefaultAPIBase returns the default API base URL for a given protocol.
-func getDefaultAPIBase(protocol string) string {
-	option, ok := modelProviderOptionForName(protocol)
-	if !ok {
-		return ""
-	}
-	return option.DefaultAPIBase
 }

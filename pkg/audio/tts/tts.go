@@ -11,7 +11,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 )
 
 type TTSProvider interface {
@@ -28,18 +28,18 @@ func providerFromModelConfig(mc *config.ModelConfig) TTSProvider {
 		return nil
 	}
 
-	protocol, modelID := providers.ExtractProtocol(mc)
+	protocol, modelID := modelconfig.ExtractProtocol(mc)
 	if modelID == "" {
 		modelID = strings.TrimSpace(mc.Model)
 	}
 
 	switch protocol {
 	case "mimo":
-		return NewMimoTTSProvider(mc.APIKey(), providers.ResolveAPIBase(mc), modelID, mc.Proxy)
+		return NewMimoTTSProvider(mc.APIKey(), modelconfig.ResolveAPIBase(mc), modelID, mc.Proxy)
 	default:
 		return NewOpenAITTSProviderWithOptions(
 			mc.APIKey(),
-			providers.ResolveAPIBase(mc),
+			modelconfig.ResolveAPIBase(mc),
 			mc.Proxy,
 			modelID,
 			openAITTSOptionsFromModelConfig(mc),
