@@ -20,10 +20,11 @@ const (
 )
 
 type qrState struct {
-	Code      string    `json:"code"`
-	PollHost  string    `json:"poll_host,omitempty"`
-	Status    string    `json:"status"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Code      string            `json:"code"`
+	PollHost  string            `json:"poll_host,omitempty"`
+	Status    string            `json:"status"`
+	ExpiresAt time.Time         `json:"expires_at"`
+	Plugin    *qrPluginRevision `json:"plugin,omitempty"`
 }
 
 func normalizeAuthFlow(opts AuthFlowOpts) AuthFlowOpts {

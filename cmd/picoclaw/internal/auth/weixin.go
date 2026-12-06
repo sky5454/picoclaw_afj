@@ -59,13 +59,14 @@ func registerWeixinCommand(cmd *cobra.Command) {
 
 func runWeixinOnboard(ctx context.Context, opts weixin.AuthFlowOpts) error {
 	fmt.Println("Starting Weixin (WeChat personal) login...")
-	botToken, userID, accountID, returnedBaseURL, err := weixin.PerformLoginInteractive(ctx, opts)
+	configPath := internal.GetConfigPath()
+	botToken, userID, accountID, returnedBaseURL, err := weixin.PerformConfiguredLoginInteractive(ctx, configPath, opts)
 	if err != nil {
 		return fmt.Errorf("login failed: %w", err)
 	}
 
 	binding := weixin.StatusResponse{BotToken: botToken, IlinkBotID: accountID, Baseurl: returnedBaseURL}
-	if err := weixin.SaveQRBinding(internal.GetConfigPath(), binding, opts.BaseURL, opts.Proxy); err != nil {
+	if err := weixin.SaveQRBinding(configPath, binding, opts.BaseURL, opts.Proxy); err != nil {
 		return err
 	}
 
