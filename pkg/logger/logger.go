@@ -300,13 +300,16 @@ func getEvent(logger zerolog.Logger, level LogLevel) *zerolog.Event {
 }
 
 func logMessage(level LogLevel, component string, message string, fields map[string]any) {
-	if level < currentLevel {
+	mu.RLock()
+	currentLogger, minimumLevel := logger, currentLevel
+	mu.RUnlock()
+	if level < minimumLevel {
 		return
 	}
 
 	skip, pkg := getCallerSkip()
 
-	event := getEvent(logger, level)
+	event := getEvent(currentLogger, level)
 
 	if component == "" {
 		component = pkg

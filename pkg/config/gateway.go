@@ -18,6 +18,8 @@ const (
 )
 
 type GatewayConfig struct {
+	// Host and Port are retained for compatibility with existing configuration files.
+	// The gateway serves over local IPC.
 	Host          string `json:"host"                      env:"PICOCLAW_GATEWAY_HOST"`
 	Port          int    `json:"port"                      env:"PICOCLAW_GATEWAY_PORT"`
 	HotReload     bool   `json:"hot_reload"                env:"PICOCLAW_GATEWAY_HOT_RELOAD"`

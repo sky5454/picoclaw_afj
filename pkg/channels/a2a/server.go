@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	proto "github.com/sipeed/picoclaw/pkg/a2a"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
@@ -40,6 +42,29 @@ func (c *Channel) routes() http.Handler {
 	mux.HandleFunc("GET "+proto.WellKnownPath, c.handleCard)
 	mux.HandleFunc("POST "+proto.RPCPath, c.handleRPC)
 	return mux
+}
+
+func (c *Channel) SharedHTTPRoutes() map[string]http.Handler {
+	return map[string]http.Handler{
+		"GET " + proto.WellKnownPath: http.HandlerFunc(c.handleCard),
+		"POST " + proto.RPCPath: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !c.IsRunning() {
+				http.Error(w, "A2A channel not running", http.StatusServiceUnavailable)
+				return
+			}
+			ip, _ := netip.ParseAddr(r.Header.Get(channels.SharedRemoteIPHeader))
+			if len(c.tokens) == 0 && !ip.Unmap().IsLoopback() {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			// Blocking replies and streams follow the A2A task timeout.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+			if ip.IsValid() {
+				r.RemoteAddr = net.JoinHostPort(ip.Unmap().WithZone("").String(), "0")
+			}
+			c.handleRPC(w, r)
+		}),
+	}
 }
 
 // handleCard is public by design (discovery); it is rebuilt per request, never cached.

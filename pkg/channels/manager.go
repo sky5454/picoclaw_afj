@@ -109,7 +109,7 @@ type Manager struct {
 	dispatchCtx               context.Context
 	mux                       *dynamicServeMux
 	httpServer                *http.Server
-	httpListeners             []net.Listener
+	httpListener              net.Listener
 	mu                        sync.RWMutex
 	placeholders              sync.Map              // "channel:chatID" → placeholderID (string)
 	typingStops               sync.Map              // "channel:chatID" → func()
@@ -1210,9 +1210,8 @@ func (m *Manager) initChannels(channels *config.ChannelsConfig) error {
 	return nil
 }
 
-// SetupHTTPServerListeners creates a shared HTTP server on pre-opened listeners.
-// When listeners is empty it falls back to Addr-based ListenAndServe behavior.
-func (m *Manager) SetupHTTPServerListeners(listeners []net.Listener, addr string, healthServer *health.Server) {
+// SetupHTTPServer serves channel and health handlers on a pre-opened listener.
+func (m *Manager) SetupHTTPServer(listener net.Listener, healthServer *health.Server) {
 	m.mux = newDynamicServeMux()
 
 	// Register health endpoints
@@ -1220,30 +1219,36 @@ func (m *Manager) SetupHTTPServerListeners(listeners []net.Listener, addr string
 		healthServer.RegisterOnMux(m.mux)
 	}
 
-	// Discover and register webhook handlers and health checkers
-	m.registerHTTPHandlersLocked()
-
 	m.httpServer = &http.Server{
-		Addr:         addr,
 		Handler:      m.mux,
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 30 * time.Second,
 	}
-	m.httpListeners = append([]net.Listener(nil), listeners...)
+	m.httpListener = listener
 }
 
-// registerHTTPHandlersLocked registers webhook and health-check handlers for
-// all channels currently in m.channels. Caller must hold m.mu (or ensure
-// exclusive access).
-func (m *Manager) registerHTTPHandlersLocked() {
-	for name, ch := range m.channels {
+func (m *Manager) startChannel(ctx context.Context, name string, ch Channel) error {
+	var err error
+	if starter, ok := ch.(sharedHTTPStarter); ok && m.mux != nil {
+		err = starter.StartOnSharedHTTP(m.dispatchCtx)
+	} else {
+		err = ch.Start(ctx)
+	}
+	if err == nil && m.mux != nil {
 		m.registerChannelHTTPHandler(name, ch)
 	}
+	return err
 }
 
 // registerChannelHTTPHandler registers the webhook/health handlers for a
 // single channel onto m.mux.
 func (m *Manager) registerChannelHTTPHandler(name string, ch Channel) {
+	if shared, ok := ch.(sharedHTTPChannel); ok {
+		for pattern, handler := range shared.SharedHTTPRoutes() {
+			m.mux.handleChannel(pattern, name, handler)
+		}
+		return
+	}
 	if wh, ok := ch.(WebhookHandler); ok {
 		m.mux.Handle(wh.WebhookPath(), wh)
 		m.publishChannelEvent(
@@ -1263,6 +1268,12 @@ func (m *Manager) registerChannelHTTPHandler(name string, ch Channel) {
 // unregisterChannelHTTPHandler removes the webhook/health handlers for a
 // single channel from m.mux.
 func (m *Manager) unregisterChannelHTTPHandler(name string, ch Channel) {
+	if shared, ok := ch.(sharedHTTPChannel); ok {
+		for pattern := range shared.SharedHTTPRoutes() {
+			m.mux.unhandleChannel(pattern, name)
+		}
+		return
+	}
 	if wh, ok := ch.(WebhookHandler); ok {
 		m.mux.Unhandle(wh.WebhookPath())
 		m.publishChannelEvent(
@@ -1283,6 +1294,10 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.httpServer != nil && m.httpListener == nil {
+		return errors.New("shared HTTP server requires a listener")
+	}
+
 	if len(m.channels) == 0 {
 		logger.WarnC("channels", "No channels enabled")
 	}
@@ -1299,7 +1314,7 @@ func (m *Manager) StartAll(ctx context.Context) error {
 		logger.InfoCF("channels", "Starting channel", map[string]any{
 			"channel": name,
 		})
-		if err := channel.Start(ctx); err != nil {
+		if err := m.startChannel(ctx, name, channel); err != nil {
 			logger.ErrorCF("channels", "Failed to start channel", map[string]any{
 				"channel": name,
 				"error":   err.Error(),
@@ -1373,55 +1388,15 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	// Start the TTL janitor that cleans up stale typing/placeholder entries
 	go m.runTTLJanitor(dispatchCtx)
 
-	// Start shared HTTP server if configured
-	if m.httpServer != nil {
-		if len(m.httpListeners) > 0 {
-			for _, listener := range m.httpListeners {
-				ln := listener
-				go func() {
-					defer func() {
-						if r := recover(); r != nil {
-							logger.ErrorCF("channels", "HTTP server goroutine panic recovered",
-								map[string]any{
-									"addr":  ln.Addr().String(),
-									"panic": fmt.Sprintf("%v", r),
-									"stack": string(debug.Stack()),
-								})
-						}
-					}()
-					logger.InfoCF("channels", "Shared HTTP server listening", map[string]any{
-						"addr": ln.Addr().String(),
-					})
-					if err := m.httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
-						logger.ErrorCF("channels", "Shared HTTP server error", map[string]any{
-							"addr":  ln.Addr().String(),
-							"error": err.Error(),
-						})
-					}
-				}()
-			}
-		} else {
-			go func() {
-				defer func() {
-					if r := recover(); r != nil {
-						logger.ErrorCF("channels", "HTTP server goroutine panic recovered",
-							map[string]any{
-								"addr":  m.httpServer.Addr,
-								"panic": fmt.Sprintf("%v", r),
-								"stack": string(debug.Stack()),
-							})
-					}
-				}()
-				logger.InfoCF("channels", "Shared HTTP server listening", map[string]any{
-					"addr": m.httpServer.Addr,
+	if server, listener := m.httpServer, m.httpListener; server != nil {
+		go func() {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.ErrorCF("channels", "Shared HTTP server error", map[string]any{
+					"addr":  listener.Addr().String(),
+					"error": err.Error(),
 				})
-				if err := m.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-					logger.ErrorCF("channels", "Shared HTTP server error", map[string]any{
-						"error": err.Error(),
-					})
-				}
-			}()
-		}
+			}
+		}()
 	}
 
 	logger.InfoCF("channels", "Channel startup completed", map[string]any{
@@ -1446,9 +1421,10 @@ func (m *Manager) StopAll(ctx context.Context) error {
 			logger.ErrorCF("channels", "Shared HTTP server shutdown error", map[string]any{
 				"error": err.Error(),
 			})
+			_ = m.httpServer.Close()
 		}
 		m.httpServer = nil
-		m.httpListeners = nil
+		m.httpListener = nil
 	}
 
 	// Cancel dispatcher
@@ -2025,12 +2001,16 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 			"channel": name,
 		})
 		if channel != nil {
+			if m.mux != nil {
+				m.unregisterChannelHTTPHandler(name, channel)
+			}
 			if stopErr := channel.Stop(ctx); stopErr != nil {
 				logger.ErrorCF("channels", "Error stopping channel", map[string]any{
 					"channel": name,
 					"error":   stopErr.Error(),
 				})
 			}
+			delete(m.channels, name)
 		}
 		deferFuncs = append(deferFuncs, func() {
 			m.retireChannelInstance(name, channel, worker)
@@ -2074,7 +2054,7 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 		logger.InfoCF("channels", "Starting channel", map[string]any{
 			"channel": name,
 		})
-		if err := channel.Start(ctx); err != nil {
+		if err := m.startChannel(dispatchCtx, name, channel); err != nil {
 			logger.ErrorCF("channels", "Failed to start channel", map[string]any{
 				"channel": name,
 				"error":   err.Error(),
@@ -2106,9 +2086,6 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 			runtimeevents.SeverityInfo,
 			ChannelLifecyclePayload{Type: channelType},
 		)
-		deferFuncs = append(deferFuncs, func() {
-			m.RegisterChannel(name, channel)
-		})
 	}
 
 	// Commit config snapshot only on full success.

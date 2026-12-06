@@ -25,13 +25,13 @@ func isProcessRunning(pid int) bool {
 		return false
 	}
 
-	handle, _, _ := procOpenProcess.Call(
+	handle, _, err := procOpenProcess.Call(
 		uintptr(processQueryLimitedInformation),
 		0,
 		uintptr(pid),
 	)
 	if handle == 0 {
-		return false
+		return err == syscall.ERROR_ACCESS_DENIED
 	}
 	defer procCloseHandle.Call(handle)
 

@@ -41,21 +41,6 @@ func TestRun_StartupFailuresReturnErrorAndEmitStructuredLog(t *testing.T) {
 			wantErr:    "error loading config:",
 			wantLogSub: "error loading config:",
 		},
-		{
-			name: "invalid config returns pre-check error",
-			prepare: func(t *testing.T, dir string) string {
-				t.Helper()
-				cfg := config.DefaultConfig()
-				cfg.Gateway.Port = 0
-				cfgPath := filepath.Join(dir, "config.json")
-				if err := config.SaveConfig(cfgPath, cfg); err != nil {
-					t.Fatalf("SaveConfig() error = %v", err)
-				}
-				return cfgPath
-			},
-			wantErr:    "config pre-check failed: invalid gateway port: 0",
-			wantLogSub: "config pre-check failed: invalid gateway port: 0",
-		},
 	}
 
 	for _, tt := range tests {
@@ -344,12 +329,12 @@ func TestExecuteReload_RejectsInvalidConfigAndResetsFlag(t *testing.T) {
 
 	runningServices := &services{}
 	runningServices.reloading.Store(true)
-	runningServices.HealthServer = health.NewServer("127.0.0.1", 0, "")
+	runningServices.HealthServer = health.NewServer("")
 
 	badCfg := config.DefaultConfig()
-	badCfg.Gateway.Port = 0
+	badCfg.ModelList = []*config.ModelConfig{{ModelName: "incomplete"}}
 
-	err := executeReload(context.Background(), al, badCfg, nil, runningServices, msgBus, false, false)
+	err := executeReload(context.Background(), al, badCfg, "", nil, runningServices, msgBus, false, false)
 	if err == nil {
 		t.Fatal("executeReload() with an invalid config = nil, want error")
 	}

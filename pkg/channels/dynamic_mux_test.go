@@ -160,3 +160,34 @@ func TestDynamicServeMuxHandleUsesHandler(t *testing.T) {
 		t.Fatal("handler was not called")
 	}
 }
+
+func TestDynamicServeMuxSelectsNamedLINEChannel(t *testing.T) {
+	dm := newDynamicServeMux()
+	pattern := http.MethodPost + " " + LINEWebhookIPCPath
+	dm.handleChannel(pattern, "first", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	dm.handleChannel(pattern, "second", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	status := func(name string) int {
+		req := httptest.NewRequest(http.MethodPost, LINEWebhookIPCPath, nil)
+		req.Header.Set(SharedChannelHeader, name)
+		rec := httptest.NewRecorder()
+		dm.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := status("first"); got != http.StatusAccepted {
+		t.Fatalf("first webhook got %d", got)
+	}
+	dm.unhandleChannel(pattern, "first")
+	if got := status("first"); got != http.StatusNotFound {
+		t.Fatalf("retired webhook got %d", got)
+	}
+	if got := status(""); got != http.StatusNotFound {
+		t.Fatalf("unnamed webhook got %d", got)
+	}
+	if got := status("second"); got != http.StatusNoContent {
+		t.Fatalf("remaining webhook got %d", got)
+	}
+}

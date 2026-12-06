@@ -132,6 +132,9 @@ func (al *AgentLoop) warnMCPInitFailure(err error) {
 // registry and the workspace used to resolve relative env files. The boolean
 // is false when MCP is disabled or there is nothing to initialize.
 func (al *AgentLoop) mcpInitializationConfig() (config.MCPConfig, string, bool) {
+	al.mu.RLock()
+	defer al.mu.RUnlock()
+
 	if !al.cfg.Tools.IsToolEnabled("mcp") {
 		return config.MCPConfig{}, "", false
 	}

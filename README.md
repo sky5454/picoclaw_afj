@@ -27,6 +27,10 @@ _Small on purpose. Small is not lesser. Small is enough._
 
 </div>
 
+## WebGUI agent core
+
+The `webgui_core` branch provides the Agent engine for [PicoClaw WebGUI](https://github.com/sky5454/picoclaw_skygui/tree/webgui/webgui). Start `picoclaw gateway` with the same user and `PICOCLAW_HOME` as the WebGUI backend. The gateway serves its control API over a Windows named pipe or Unix domain socket. The companion WebGUI backend owns the dashboard TCP listener for both desktop and browser clients.
+
 ---
 
 <p align="center">

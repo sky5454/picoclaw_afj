@@ -31,6 +31,10 @@ _刻意保持小巧。小巧不等于简陋。小巧，已然足够。_
 
 </div>
 
+## WebGUI 的 Agent 本体
+
+`webgui_core` 分支为 [PicoClaw WebGUI](https://github.com/sky5454/picoclaw_skygui/tree/webgui/webgui) 提供 Agent 引擎。使用与 WebGUI 后端相同的用户和 `PICOCLAW_HOME` 运行 `picoclaw gateway`。引擎通过 Windows 命名管道或 Unix 域套接字提供控制接口。桌面窗口和浏览器共用 WebGUI 后端的面板端口。
+
 ---
 
 <p align="center">
