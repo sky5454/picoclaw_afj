@@ -1,0 +1,31 @@
+name: Verify release IPC on Linux
+on:
+  push:
+    branches: ['codex/linux-ipc-b0e4a649']
+permissions:
+  contents: read
+jobs:
+  ipc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b0e4a649e9d231c93107758df487c4fb6f9ad942
+          persist-credentials: false
+      - id: setup
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Identify tested environment
+        run: |
+          git rev-parse HEAD
+          uname -srmo
+          id -u
+          go version
+      - name: Unix socket IPC
+        run: go test -mod=readonly -count=1 -v ./pkg/gatewayipc
+      - name: Management handlers
+        if: ${{ !cancelled() && steps.setup.outcome != 'failure' }}
+        run: go test -mod=readonly -count=1 -v ./pkg/health
