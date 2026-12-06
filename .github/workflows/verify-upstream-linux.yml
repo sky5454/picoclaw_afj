@@ -38,11 +38,14 @@ jobs:
       - name: Run core, provenance and exec regressions
         run: |
           set -eu
-          export PICOCLAW_HOME="$RUNNER_TEMP/picoclaw-pr944"
-          mkdir -m 700 "$PICOCLAW_HOME"
+          export GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)"
+          export HOME="$RUNNER_TEMP/picoclaw-pr944-home"
+          mkdir -m 700 "$HOME"
+          unset PICOCLAW_HOME
           go version
           status=0
           echo '::group::Core exec and turn ownership'
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/agent -run '^TestGlobalSkillFileContentChange$' || status=1
           go test -count=1 -p 2 -parallel 2 ./pkg/agent ./pkg/tools ./pkg/bus ./pkg/channels/pico || status=1
           go test -count=1 -p 2 -parallel 2 -v ./pkg/agent ./pkg/tools ./pkg/channels/pico -run 'Test(LocalWorkbench|ExecUnknownApproval)' || status=1
           echo '::endgroup::'
