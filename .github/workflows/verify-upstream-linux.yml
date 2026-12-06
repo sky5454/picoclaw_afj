@@ -1,0 +1,54 @@
+name: Linux verification for upstream PR 944
+
+on:
+  push:
+    branches:
+      - codex/ci-linux-upstream-shell-pr944-de0863eb
+
+permissions:
+  contents: read
+
+env:
+  TARGET_SHA: de0863eb65fe161abb689141d27b2da2bb15af3e
+  CGO_ENABLED: '0'
+  GOFLAGS: '-tags=goolm,stdjson'
+
+jobs:
+  linux-shell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: sky5454/picoclaw_afj
+          ref: de0863eb65fe161abb689141d27b2da2bb15af3e
+          persist-credentials: false
+      - name: Verify the source identity and runner
+        run: |
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          printf 'Verified source: %s\n' "$(git rev-parse HEAD)"
+          uname -srm
+          id
+          test "$(uname -s)" = Linux
+          test "$(id -u)" -ne 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Run core, provenance and exec regressions
+        run: |
+          set -eu
+          export PICOCLAW_HOME="$RUNNER_TEMP/picoclaw-pr944"
+          mkdir -m 700 "$PICOCLAW_HOME"
+          go version
+          status=0
+          echo '::group::Core exec and turn ownership'
+          go test -count=1 -p 2 -parallel 2 ./pkg/agent ./pkg/tools ./pkg/bus ./pkg/channels/pico || status=1
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/agent ./pkg/tools ./pkg/channels/pico -run 'Test(LocalWorkbench|ExecUnknownApproval)' || status=1
+          echo '::endgroup::'
+          echo '::group::Authenticated launcher provenance and private transport'
+          go test -count=1 -p 2 -parallel 2 -v ./web/backend/middleware -run 'Test.*LocalWorkbench' || status=1
+          go test -count=1 -p 2 -parallel 2 -v ./web/backend/api -run '^Test(PicoWebSocketProxyLocalWorkbenchProvenance|LauncherUsesGatewayIPC|LauncherRestartPreservesGatewayIPC)$' || status=1
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/gateway -run '^TestGateway(IPCStartsAndReloadsWithoutTCP|DefaultStartsTCP)$' || status=1
+          echo '::endgroup::'
+          exit "$status"
