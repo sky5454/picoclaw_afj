@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -34,6 +35,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memlimit"
+	"github.com/sipeed/picoclaw/pkg/portable"
 	"github.com/sipeed/picoclaw/pkg/updater"
 )
 
@@ -192,9 +194,49 @@ func machineOutputRequested(args []string) bool {
 	return err == nil && enabled
 }
 
+func configurePortableInstall(executable string) error {
+	if os.Getenv(config.EnvHome) != "" || os.Getenv(config.EnvConfig) != "" {
+		return nil
+	}
+	dataHome, tempDir := portable.Paths(executable)
+	if dataHome == "" {
+		return nil
+	}
+	for _, dir := range []string{dataHome, filepath.Dir(tempDir), tempDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
+			return fmt.Errorf("create portable directory %s: %w", dir, err)
+		}
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return fmt.Errorf("check portable directory %s: %w", dir, err)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("portable path %s must be a directory", dir)
+		}
+	}
+	if err := os.Setenv(config.EnvHome, dataHome); err != nil {
+		return err
+	}
+	for _, name := range []string{"TEMP", "TMP"} {
+		if err := os.Setenv(name, tempDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func main() {
 	// Initialize Termux SSL certificate detection before anything else
 	initTermuxSSL()
+
+	if runtime.GOOS == "windows" {
+		if executable, err := os.Executable(); err == nil {
+			if err := configurePortableInstall(executable); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+		}
+	}
 
 	// Apply memory/GC tuning from the environment before any work starts.
 	memlimit.Apply()
