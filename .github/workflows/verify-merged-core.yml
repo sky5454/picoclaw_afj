@@ -1,0 +1,26 @@
+name: Verify Windows FTS baseline
+on:
+  push:
+    branches: [codex/verify-core-windows-fts-baseline]
+permissions:
+  contents: read
+jobs:
+  fts:
+    name: Windows FTS (${{ matrix.revision }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [4a75fcef35af62d0ad8132a014c6d67ef7a16d2e, 52dd6cbd5476922b6a8e6ef8ac5a2ae63c6a50d1]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Generate Go files
+        run: go generate ./...
+      - name: Repeat Windows FTS test
+        run: go test -tags goolm,stdjson -count=25 -run '^TestFTS5SpecialCharsShouldNotError$' ./pkg/seahorse
