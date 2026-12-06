@@ -3,8 +3,6 @@ package plugins
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/sipeed/picoclaw/pkg/plugins/internal/pluginjson"
-	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 	"path/filepath"
 	"strings"
 

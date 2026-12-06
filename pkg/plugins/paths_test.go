@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 	"os"
 	"path/filepath"
 	"strings"

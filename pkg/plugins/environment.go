@@ -2,8 +2,6 @@ package plugins
 
 import (
 	"fmt"
-	"github.com/sipeed/picoclaw/pkg/plugins/internal/pluginjson"
-	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 	"os"
 	"path/filepath"
 	"runtime"
