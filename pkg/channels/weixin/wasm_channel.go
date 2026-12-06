@@ -38,22 +38,37 @@ func acquireWeixinPoll(settings *config.WeixinSettings) (func(), error) {
 		keys = append(keys, "account:"+account)
 	}
 	weixinPollers.Lock()
-	defer weixinPollers.Unlock()
 	for _, key := range keys {
 		if weixinPollers.keys[key] {
+			weixinPollers.Unlock()
 			return nil, errors.New("Weixin account is already being polled by this gateway")
 		}
 	}
 	for _, key := range keys {
 		weixinPollers.keys[key] = true
 	}
-	return func() {
+	weixinPollers.Unlock()
+
+	var unlockFiles []func()
+	release := func() {
+		for _, unlock := range unlockFiles {
+			unlock()
+		}
 		weixinPollers.Lock()
 		defer weixinPollers.Unlock()
 		for _, key := range keys {
 			delete(weixinPollers.keys, key)
 		}
-	}, nil
+	}
+	for _, key := range keys {
+		unlock, err := wasmstate.LockPoll(picoclawHomeDir(), config.ChannelWeixin, key)
+		if err != nil {
+			release()
+			return nil, errors.New("could not acquire exclusive Weixin account polling; check the private state directory and other gateways")
+		}
+		unlockFiles = append(unlockFiles, unlock)
+	}
+	return release, nil
 }
 
 func waitWeixinStop(ctx context.Context, done <-chan struct{}) error {
@@ -149,41 +164,17 @@ func (c *wasmWeixinChannel) openRun(ctx context.Context) (*wasmWeixinRun, error)
 	if c.transport != nil {
 		protocol.client.Transport = c.transport
 	}
-	account := strings.TrimSpace(c.settings.AccountID)
-	if account == "" {
-		// Older bindings predate account_id. Match their credential-scoped state.
-		account = genWeixinAccountKey(c.settings)
-	}
-	store, err := wasmstate.Open(ctx, picoclawHomeDir(), config.ChannelWeixin, account)
+	delivery := newWeixinDeliveryState(c.settings)
+	store, err := delivery.openWasm(ctx)
 	if err != nil {
-		_ = guest.Close(context.WithoutCancel(ctx))
-		return nil, errors.New("open private Weixin delivery state")
-	}
-	if err := c.seedNative(ctx, store); err != nil {
-		_ = store.Close()
 		_ = guest.Close(context.WithoutCancel(ctx))
 		return nil, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	return &wasmWeixinRun{
 		ctx: runCtx, cancel: cancel, done: make(chan struct{}), sendSlot: make(chan struct{}, 1),
-		guest: guest, protocol: protocol, store: store, accountID: account,
+		guest: guest, protocol: protocol, store: store, accountID: delivery.account,
 	}, nil
-}
-
-func (c *wasmWeixinChannel) seedNative(ctx context.Context, store *wasmstate.Store) error {
-	cursor, err := loadGetUpdatesBuf(buildWeixinSyncBufPath(c.settings))
-	if err != nil {
-		return errors.New("read the native Weixin cursor for migration")
-	}
-	contexts, err := loadContextTokens(buildWeixinContextTokensPath(c.settings))
-	if err != nil {
-		return errors.New("read the native Weixin reply state for migration")
-	}
-	if err = store.SeedNative(ctx, cursor, contexts); err != nil {
-		return errors.New("import native Weixin delivery state")
-	}
-	return nil
 }
 
 func (c *wasmWeixinChannel) runPoller(run *wasmWeixinRun, release func()) {
@@ -361,13 +352,23 @@ func weixinKey(parts ...string) string {
 }
 
 func (c *wasmWeixinChannel) dispatchPending(run *wasmWeixinRun) error {
+	return dispatchWeixinInbox(run.ctx, run.store, c.BaseChannel, run.replies.reset, true)
+}
+
+func dispatchWeixinInbox(
+	ctx context.Context,
+	store *wasmstate.Store,
+	channel *channels.BaseChannel,
+	resetReplyBudget func(string),
+	perMessageBudget bool,
+) error {
 	for {
-		pending, err := run.store.Pending(run.ctx, 100)
+		pending, err := store.Pending(ctx, 100)
 		if err != nil || len(pending) == 0 {
 			return err
 		}
 		for _, message := range pending {
-			if err := run.ctx.Err(); err != nil {
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 			var payload weixinInboxText
@@ -375,16 +376,20 @@ func (c *wasmWeixinChannel) dispatchPending(run *wasmWeixinRun) error {
 				return errors.New("invalid persisted Weixin inbox message")
 			}
 			sender := weixinSender(payload.SenderID)
-			if c.IsAllowedSender(sender) {
-				run.replies.reset(message.ID)
+			if channel.IsAllowedSender(sender) {
+				key := message.ChatID
+				if perMessageBudget {
+					key = message.ID
+				}
+				resetReplyBudget(key)
 				inbound := bus.InboundContext{
 					ChatID: message.ChatID, ChatType: "direct", SenderID: payload.SenderID, MessageID: message.ID,
 				}
-				if err := c.HandleInboundContext(run.ctx, message.ChatID, payload.Text, nil, inbound, sender); err != nil {
+				if err := channel.HandleInboundContext(ctx, message.ChatID, payload.Text, nil, inbound, sender); err != nil {
 					return err
 				}
 			}
-			if err := run.store.Ack(run.ctx, message.ID); err != nil {
+			if err := store.Ack(ctx, message.ID); err != nil {
 				return err
 			}
 		}

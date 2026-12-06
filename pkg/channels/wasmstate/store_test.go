@@ -315,3 +315,38 @@ func TestStateRejectsAnUnprotectedExistingDirectory(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "owner"), err.Error())
 }
+
+func TestPollLeaseExcludesAnotherProcessAndSurvivesRestart(t *testing.T) {
+	home := t.TempDir()
+	release, err := LockPoll(home, fixtureChannel, fixtureAccount)
+	require.NoError(t, err)
+	runChild := func(wantLocked bool) {
+		t.Helper()
+		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestPollLeaseChild$")
+		command.Env = append(os.Environ(), "PICOCLAW_WASMSTATE_LOCK_HOME="+home)
+		if wantLocked {
+			command.Env = append(command.Env, "PICOCLAW_WASMSTATE_EXPECT_LOCK=1")
+		}
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
+	runChild(true)
+	release()
+	runChild(false)
+}
+
+func TestPollLeaseChild(t *testing.T) {
+	home := os.Getenv("PICOCLAW_WASMSTATE_LOCK_HOME")
+	if home == "" {
+		t.Skip("poll lease child process")
+	}
+	release, err := LockPoll(home, fixtureChannel, fixtureAccount)
+	if release != nil {
+		defer release()
+	}
+	if os.Getenv("PICOCLAW_WASMSTATE_EXPECT_LOCK") == "1" {
+		require.Error(t, err)
+		return
+	}
+	require.NoError(t, err)
+}

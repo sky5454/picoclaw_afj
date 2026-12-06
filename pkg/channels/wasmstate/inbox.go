@@ -40,6 +40,72 @@ type PollMessage struct {
 	ReplyContext []byte `json:"-"`
 }
 
+// Checkpoint contains the cursor and current provider-private contexts for an
+// account's next transport. It is never published to the message bus.
+type Checkpoint struct {
+	Cursor      string
+	Contexts    map[string]string
+	Initialized bool
+	Pending     bool
+}
+
+// Checkpoint reads a consistent snapshot including any undelivered Wasm inbox.
+func (s *Store) Checkpoint(ctx context.Context) (Checkpoint, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	defer tx.Rollback()
+	checkpoint := Checkpoint{Contexts: make(map[string]string)}
+	err = tx.QueryRowContext(ctx, `SELECT cursor, revision > 0 OR EXISTS (SELECT 1 FROM outbox),
+		EXISTS (SELECT 1 FROM inbox WHERE acked = 0) FROM poll_state WHERE id = 1`).
+		Scan(&checkpoint.Cursor, &checkpoint.Initialized, &checkpoint.Pending)
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT chat_id, reply_context FROM native_reply
+		UNION ALL SELECT inbox.chat_id, inbox.reply_context
+		FROM inbox JOIN (SELECT chat_id, MAX(sequence) AS sequence FROM inbox
+			WHERE reply_context IS NOT NULL GROUP BY chat_id) AS latest ON latest.sequence = inbox.sequence
+		WHERE NOT EXISTS (SELECT 1 FROM native_reply WHERE native_reply.chat_id = inbox.chat_id)`)
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var chatID, reply string
+		if err := rows.Scan(&chatID, &reply); err != nil {
+			return Checkpoint{}, err
+		}
+		checkpoint.Contexts[chatID] = reply
+	}
+	if err := rows.Err(); err != nil {
+		return Checkpoint{}, err
+	}
+	return checkpoint, tx.Commit()
+}
+
+// ResumeNative imports the latest native cursor and chat contexts atomically.
+// The caller holds exclusive polling ownership and retains the authoritative
+// native checkpoint until this import and the mode change both succeed.
+func (s *Store) ResumeNative(ctx context.Context, cursor string, contexts map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE poll_state SET cursor = ?, revision = revision + 1 WHERE id = 1", cursor); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM native_reply"); err != nil {
+		return err
+	}
+	if err := insertNativeReplies(ctx, tx, contexts); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // Cursor reads the last committed poll state.
 func (s *Store) Cursor(ctx context.Context) (Cursor, error) {
 	cursor := Cursor{accountKey: s.accountKey}
@@ -134,6 +200,13 @@ func (s *Store) SeedNative(ctx context.Context, cursor string, contexts map[stri
 	if count, err := result.RowsAffected(); err != nil || count == 0 {
 		return err
 	}
+	if err := insertNativeReplies(ctx, tx, contexts); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertNativeReplies(ctx context.Context, tx *sql.Tx, contexts map[string]string) error {
 	for chatID, reply := range contexts {
 		if strings.TrimSpace(chatID) == "" {
 			return errors.New("a native reply context requires a chat ID")
@@ -145,7 +218,7 @@ func (s *Store) SeedNative(ctx context.Context, cursor string, contexts map[stri
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // Pending returns unacknowledged messages in commit order. An inbox entry
@@ -200,8 +273,8 @@ func (s *Store) ReplyContext(ctx context.Context, chatID, messageID string) ([]b
 		row = s.db.QueryRowContext(ctx, "SELECT reply_context FROM inbox WHERE chat_id = ? AND id = ?", chatID, messageID)
 	} else {
 		row = s.db.QueryRowContext(ctx, `SELECT COALESCE(
-			(SELECT reply_context FROM inbox WHERE chat_id = ? AND reply_context IS NOT NULL ORDER BY sequence DESC LIMIT 1),
-			(SELECT reply_context FROM native_reply WHERE chat_id = ?))`, chatID, chatID)
+			(SELECT reply_context FROM native_reply WHERE chat_id = ?),
+			(SELECT reply_context FROM inbox WHERE chat_id = ? AND reply_context IS NOT NULL ORDER BY sequence DESC LIMIT 1))`, chatID, chatID)
 	}
 	var reply []byte
 	if err := row.Scan(&reply); err != nil && !errors.Is(err, sql.ErrNoRows) {

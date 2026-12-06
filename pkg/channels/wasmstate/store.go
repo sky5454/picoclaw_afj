@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/fileutil"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -61,25 +63,107 @@ type Store struct {
 // under the PicoClaw data home. SQLite serializes transactions across handles
 // and processes. The caller owns the account's polling and dispatch loops.
 func Open(ctx context.Context, home, channelID, accountID string) (*Store, error) {
+	return open(ctx, home, channelID, accountID, true)
+}
+
+// OpenExisting opens an account database without creating it. A missing
+// database returns an error matching os.ErrNotExist.
+func OpenExisting(ctx context.Context, home, channelID, accountID string) (*Store, error) {
+	return open(ctx, home, channelID, accountID, false)
+}
+
+func accountPath(home, channelID, accountID, suffix string) (string, string, error) {
 	if home == "" || strings.TrimSpace(channelID) == "" || strings.TrimSpace(accountID) == "" ||
 		strings.ContainsRune(channelID, 0) || strings.ContainsRune(accountID, 0) {
-		return nil, errors.New("delivery state requires a data home, channel ID and account ID")
+		return "", "", errors.New("delivery state requires a data home, channel ID and account ID")
 	}
 	account := sha256.Sum256([]byte(channelID + "\x00" + accountID))
 	key := hex.EncodeToString(account[:])
 	dir, err := filepath.Abs(filepath.Join(home, stateDirectory))
 	if err != nil {
-		return nil, fmt.Errorf("resolve delivery state directory: %w", err)
+		return "", "", fmt.Errorf("resolve delivery state directory: %w", err)
 	}
+	return filepath.Join(dir, key+suffix), key, nil
+}
+
+func protectStateDirectory(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-		return nil, fmt.Errorf("create delivery state parent: %w", err)
+		return fmt.Errorf("create delivery state parent: %w", err)
 	}
 	if err := makePrivateDirectory(dir); err != nil {
-		return nil, fmt.Errorf("protect delivery state directory: %w", err)
+		return fmt.Errorf("protect delivery state directory: %w", err)
 	}
-	path := filepath.Join(dir, key+".sqlite3")
-	if err := prepareDatabaseFile(path); err != nil {
-		return nil, fmt.Errorf("prepare delivery state database: %w", err)
+	return nil
+}
+
+// ReadCheckpoint reads the private native checkpoint or mode marker without opening SQLite.
+func ReadCheckpoint(home, channelID, accountID string) ([]byte, error) {
+	path, _, err := accountPath(home, channelID, accountID, ".checkpoint")
+	if err != nil {
+		return nil, err
+	}
+	if err := checkStateFile(path); err != nil {
+		return nil, err
+	}
+	if err := protectStateDirectory(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
+// WriteCheckpoint atomically persists a private native checkpoint or mode marker.
+func WriteCheckpoint(home, channelID, accountID string, data []byte) error {
+	path, _, err := accountPath(home, channelID, accountID, ".checkpoint")
+	if err != nil {
+		return err
+	}
+	if err := protectStateDirectory(filepath.Dir(path)); err != nil {
+		return err
+	}
+	return fileutil.WriteFileAtomic(path, data, 0o600)
+}
+
+// LockPoll takes a nonblocking process-level lease for the given channel key.
+// The lease lives in the private state directory and does not open SQLite.
+func LockPoll(home, channelID, key string) (func(), error) {
+	path, _, err := accountPath(home, channelID, key, ".poll-lock")
+	if err != nil {
+		return nil, err
+	}
+	if err := protectStateDirectory(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	if err := prepareStateFile(path); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockPollFile(file); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return func() { _ = file.Close() }, nil
+}
+
+func open(ctx context.Context, home, channelID, accountID string, create bool) (*Store, error) {
+	path, key, err := accountPath(home, channelID, accountID, ".sqlite3")
+	if err != nil {
+		return nil, err
+	}
+	if !create {
+		if err := checkStateFile(path); err != nil {
+			return nil, err
+		}
+	}
+	if err := protectStateDirectory(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	if create {
+		if err := prepareStateFile(path); err != nil {
+			return nil, fmt.Errorf("prepare delivery state database: %w", err)
+		}
 	}
 	path = filepath.ToSlash(path)
 	if !strings.HasPrefix(path, "/") {
@@ -89,6 +173,9 @@ func Open(ctx context.Context, home, channelID, accountID string) (*Store, error
 	params := url.Values{
 		"_pragma": {"busy_timeout(5000)", "synchronous(FULL)", "secure_delete(ON)"},
 		"_txlock": {"immediate"},
+	}
+	if !create {
+		params.Set("mode", "rw")
 	}
 	uri.RawQuery = params.Encode()
 	db, err := sql.Open("sqlite", uri.String())
@@ -126,7 +213,7 @@ func (s *Store) initialize(ctx context.Context) error {
 	return tx.Commit()
 }
 
-func prepareDatabaseFile(path string) error {
+func prepareStateFile(path string) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err == nil {
 		return f.Close()
@@ -134,12 +221,16 @@ func prepareDatabaseFile(path string) error {
 	if !errors.Is(err, os.ErrExist) {
 		return err
 	}
+	return checkStateFile(path)
+}
+
+func checkStateFile(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("delivery state database must be a regular file")
+		return errors.New("delivery state must be a regular file")
 	}
 	return checkPrivateFile(info)
 }

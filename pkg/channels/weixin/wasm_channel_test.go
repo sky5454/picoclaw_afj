@@ -63,6 +63,7 @@ func TestWasmWeixinPairsPrivateReplyContexts(t *testing.T) {
 }
 
 func TestWeixinPollLeaseRejectsAccountAndCredentialDuplicates(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	settings := &config.WeixinSettings{AccountID: "one", Token: *config.NewSecureString("fixture-token")}
 	release, err := acquireWeixinPoll(settings)
 	if err != nil {
