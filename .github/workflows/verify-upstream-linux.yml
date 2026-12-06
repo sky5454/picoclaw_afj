@@ -117,7 +117,7 @@ jobs:
               assert calls == ["start", "poll", "poll"]
               home = pathlib.Path(os.environ["PICOCLAW_HOME"])
               assert token not in (home / "config.json").read_text()
-              assert token in (home / "security.yml").read_text()
+              assert token in (home / ".security.yml").read_text()
               server.shutdown()
               print("PASS: real CLI QR start, scan and confirmation across processes with private credential storage")
           PYTHON
