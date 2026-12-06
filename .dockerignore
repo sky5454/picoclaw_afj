@@ -10,3 +10,5 @@ config/config.json.bak
 .env.example
 *.md
 assets/
+bak/
+web/

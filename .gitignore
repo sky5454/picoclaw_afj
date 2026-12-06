@@ -56,17 +56,15 @@ dist/
 # Windows Application Icon/Resource
 *.syso
 .cache/
-web/frontend/.pnpm-store/
 _tmp_*
-web/frontend/_tmp_*
+
+# Generated files left by older bundled-launcher checkouts.
+/web/frontend/node_modules/
+/web/frontend/.pnpm-store/
+/web/frontend/_tmp_*
 
 # Test telegram integration
 cmd/telegram/
-
-# Keep embedded backend dist directory placeholder in VCS
-!web/backend/dist/
-web/backend/dist/*
-!web/backend/dist/.gitkeep
 
 .claude/
 .opencode/
