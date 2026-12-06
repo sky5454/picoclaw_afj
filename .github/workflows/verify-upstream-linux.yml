@@ -1,0 +1,59 @@
+name: Linux verification for upstream PR 943
+
+on:
+  push:
+    branches:
+      - codex/ci-linux-upstream-ipc-pr943-68043e26
+
+permissions:
+  contents: read
+
+env:
+  TARGET_SHA: 68043e26b42dbae0598599115544599315c5da28
+  CGO_ENABLED: '0'
+  GOFLAGS: '-tags=goolm,stdjson'
+
+jobs:
+  linux-ipc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact PR head
+        uses: actions/checkout@v7
+        with:
+          repository: sky5454/picoclaw_afj
+          ref: 68043e26b42dbae0598599115544599315c5da28
+          persist-credentials: false
+      - name: Verify the source identity and runner
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          printf 'Verified source: %s\n' "$(git rev-parse HEAD)"
+          uname -srm
+          id
+          test "$(uname -s)" = Linux
+          test "$(id -u)" -ne 0
+          test -f web/backend/dist/.gitkeep
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Run IPC, health and bundled launcher regressions on Linux
+        run: |
+          set -eu
+          export PICOCLAW_HOME="$RUNNER_TEMP/picoclaw-pr943"
+          mkdir -m 700 "$PICOCLAW_HOME"
+          go version
+          status=0
+          echo '::group::Private IPC, health, PID and channel route ownership'
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/gatewayipc ./pkg/health ./pkg/pid || status=1
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/channels -run '^TestIPCChannelRoutesPreserveManagementAndOtherChannels$' || status=1
+          echo '::endgroup::'
+          echo '::group::Real gateway subprocess startup, reload and shutdown'
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/gateway ./cmd/picoclaw/internal/gateway || status=1
+          echo '::endgroup::'
+          echo '::group::Bundled launcher IPC, reload, health, Pico and cron regressions'
+          go test -count=1 -p 2 -parallel 2 -v ./web/backend/api +            -run '^(TestLauncher(UsesGatewayIPC|RestartPreservesGatewayIPC)|TestStartGatewayLocked_ForwardsLauncherHostOverrideToGatewayEnv|TestValidateGatewayPidData(AcceptsHealthWhenMatcherInconclusive|RejectsHealthPidMismatchWhenMatcherInconclusive)|TestReloadGatewayAfterConfigSave.*|TestHandleWebSocketProxy(LoadsPidDataOnDemand|RejectsStalePidDataAfterProcessExit)|TestHandlePicoMediaProxyUsesRawBearerToken|TestCronProxy(ForwardsToGateway|ReturnsUnavailableWithoutGateway))$' || status=1
+          go test -count=1 -p 2 -parallel 2 ./web/backend -run '^$' || status=1
+          echo '::endgroup::'
+          exit "$status"
