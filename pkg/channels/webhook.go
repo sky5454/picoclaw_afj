@@ -1,25 +1,15 @@
 package channels
 
-import (
-	"context"
-	"net/http"
-)
+import "net/http"
 
 const (
-	// These headers are set by trusted proxies before requests enter gateway IPC.
 	SharedChannelHeader  = "X-Picoclaw-Channel"
 	SharedRemoteIPHeader = "X-Picoclaw-Remote-IP"
-
-	LINEWebhookIPCPath = "/_ipc/line"
-	MaixCamIPCPath     = "/_ipc/maixcam"
+	LINEWebhookIPCPath   = "/_ipc/line"
+	MaixCamIPCPath       = "/_ipc/maixcam"
 )
 
-// sharedHTTPStarter starts a channel on the manager's existing HTTP server.
-type sharedHTTPStarter interface {
-	StartOnSharedHTTP(context.Context) error
-}
-
-// sharedHTTPChannel exposes method and path patterns keyed by channel instance.
+// sharedHTTPChannel exposes routes keyed by method, path, and channel name.
 type sharedHTTPChannel interface {
 	SharedHTTPRoutes() map[string]http.Handler
 }

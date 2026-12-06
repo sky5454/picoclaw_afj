@@ -52,22 +52,19 @@ func TestPidFilePath(t *testing.T) {
 	}
 }
 
-// TestWritePidFile creates a PID file and verifies its contents.
-func TestWritePidFile(t *testing.T) {
+// TestWriteIPCPidFile creates a PID file and verifies its contents.
+func TestWriteIPCPidFile(t *testing.T) {
 	dir := tmpDir(t)
-	data, err := WritePidFile(dir, "127.0.0.1", 18790)
+	data, err := WriteIPCPidFile(dir)
 	if err != nil {
-		t.Fatalf("WritePidFile failed: %v", err)
+		t.Fatalf("WriteIPCPidFile failed: %v", err)
 	}
 
 	if data.PID != os.Getpid() {
 		t.Errorf("PID = %d, want %d", data.PID, os.Getpid())
 	}
-	if data.Host != "127.0.0.1" {
-		t.Errorf("Host = %q, want %q", data.Host, "127.0.0.1")
-	}
-	if data.Port != 18790 {
-		t.Errorf("Port = %d, want %d", data.Port, 18790)
+	if data.Transport != TransportIPC || data.Host != "" || data.Port != 0 {
+		t.Fatal("PID record must declare IPC without a TCP address")
 	}
 	if len(data.Token) != 32 {
 		t.Errorf("Token length = %d, want 32", len(data.Token))
@@ -87,64 +84,53 @@ func TestWritePidFile(t *testing.T) {
 		t.Error("file data mismatch")
 	}
 
-	// POSIX mode bits represent owner-only access on Unix; Windows uses ACLs.
+	// Verify file permissions (owner-only read/write).
 	info, err := os.Stat(filepath.Join(dir, pidFileName))
 	if err != nil {
 		t.Fatalf("failed to stat pid file: %v", err)
 	}
 	perm := info.Mode().Perm()
+	// Windows reports the DOS read-only bit through FileMode; access is
+	// determined by ACLs, so the POSIX permission assertion is Unix-only.
 	if runtime.GOOS != "windows" && perm != 0o600 {
 		t.Errorf("file permission = %o, want 0600", perm)
 	}
 }
 
-func TestWriteIPCPidFilePreservesLiveLegacyOwner(t *testing.T) {
+func TestWriteIPCPidFileKeepsLiveRecordsAndRequiresMatchingToken(t *testing.T) {
 	dir := t.TempDir()
-	legacy, err := WritePidFile(dir, "127.0.0.1", 18790)
+	legacy := PidFileData{PID: os.Getpid(), Token: "synthetic-old-token", Host: "127.0.0.1", Port: 18790}
+	raw, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WriteIPCPidFile(dir); err == nil {
-		t.Fatal("IPC overwrote the live legacy PID file")
+	if writeErr := os.WriteFile(pidFilePath(dir), raw, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
 	}
-	got := ReadPidFileWithCheck(dir)
-	if got == nil || *got != *legacy {
-		t.Fatal("live legacy PID record changed")
-	}
-	if RemovePidFileIfMatch(dir, legacy.PID, "wrong-token") {
-		t.Fatal("removed a record owned by a different token")
+	if _, createErr := WriteIPCPidFile(dir); createErr == nil {
+		t.Fatal("IPC startup overwrote the live legacy record")
 	}
 	if !RemovePidFileIfMatch(dir, legacy.PID, legacy.Token) {
-		t.Fatal("could not remove the matching PID record")
+		t.Fatal("could not retire the legacy record")
+	}
+	active, err := WriteIPCPidFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, createErr := WriteIPCPidFile(dir); createErr == nil {
+		t.Fatal("second startup overwrote the live IPC record")
+	}
+	if RemovePidFileIfMatch(dir, active.PID, legacy.Token) {
+		t.Fatal("cleanup for an earlier gateway deleted the active record")
+	}
+	if !RemovePidFileIfMatch(dir, active.PID, active.Token) {
+		t.Fatal("active IPC record was not removed")
 	}
 }
 
-// TestWritePidFileOverwrite writes twice and verifies the PID file is replaced.
-func TestWritePidFileOverwrite(t *testing.T) {
-	dir := tmpDir(t)
-
-	data1, err := WritePidFile(dir, "0.0.0.0", 18790)
-	if err != nil {
-		t.Fatalf("first WritePidFile failed: %v", err)
-	}
-
-	// Second write should succeed because the PID matches our process.
-	data2, err := WritePidFile(dir, "0.0.0.0", 18800)
-	if err != nil {
-		t.Fatalf("second WritePidFile failed: %v", err)
-	}
-
-	if data2.Token == data1.Token {
-		t.Error("token should change on re-write")
-	}
-	if data2.Port != 18800 {
-		t.Errorf("Port = %d, want 18800", data2.Port)
-	}
-}
-
-// TestWritePidFileStalePID writes a PID file with a non-running PID, then
-// verifies WritePidFile cleans it up and writes a new one.
-func TestWritePidFileStalePID(t *testing.T) {
+// TestWriteIPCPidFileStalePID writes a PID file with a non-running PID, then
+// verifies WriteIPCPidFile cleans it up and writes a new one.
+func TestWriteIPCPidFileStalePID(t *testing.T) {
 	dir := tmpDir(t)
 
 	// Write a PID file with a PID that almost certainly doesn't exist.
@@ -152,9 +138,9 @@ func TestWritePidFileStalePID(t *testing.T) {
 	raw, _ := json.MarshalIndent(stale, "", "  ")
 	os.WriteFile(filepath.Join(dir, pidFileName), raw, 0o600)
 
-	data, err := WritePidFile(dir, "127.0.0.1", 18790)
+	data, err := WriteIPCPidFile(dir)
 	if err != nil {
-		t.Fatalf("WritePidFile with stale PID failed: %v", err)
+		t.Fatalf("WriteIPCPidFile with stale PID failed: %v", err)
 	}
 	if data.PID != os.Getpid() {
 		t.Errorf("PID = %d, want %d", data.PID, os.Getpid())
@@ -171,9 +157,9 @@ func TestReadPidFileWithCheck(t *testing.T) {
 		t.Skip("skipping: isProcessRunning(getpid()) is false in this environment")
 	}
 
-	written, err := WritePidFile(dir, "127.0.0.1", 18790)
+	written, err := WriteIPCPidFile(dir)
 	if err != nil {
-		t.Fatalf("WritePidFile failed: %v", err)
+		t.Fatalf("WriteIPCPidFile failed: %v", err)
 	}
 
 	read := ReadPidFileWithCheck(dir)
@@ -194,7 +180,7 @@ func TestReadPidFileWithCheckNonexistent(t *testing.T) {
 	}
 }
 
-// TestReadPidFileWithCheckStalePID leaves a dead owner's file for startup to replace.
+// TestReadPidFileWithCheckStalePID auto-cleans a PID file whose process is dead.
 func TestReadPidFileWithCheckStalePID(t *testing.T) {
 	dir := tmpDir(t)
 
@@ -207,15 +193,13 @@ func TestReadPidFileWithCheckStalePID(t *testing.T) {
 		t.Error("expected nil for stale PID")
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, pidFileName)); err != nil {
-		t.Fatalf("read changed the stale PID file: %v", err)
-	}
-	if _, err := WriteIPCPidFile(dir); err != nil {
-		t.Fatalf("startup could not replace the stale PID file: %v", err)
+	// File should be cleaned up.
+	if _, err := os.Stat(filepath.Join(dir, pidFileName)); !os.IsNotExist(err) {
+		t.Error("stale PID file should be removed")
 	}
 }
 
-// TestReadPidFileWithCheckInvalidFile returns nil for a malformed PID file.
+// TestReadPidFileWithCheckInvalidFile auto-cleans malformed PID file.
 func TestReadPidFileWithCheckInvalidFile(t *testing.T) {
 	dir := tmpDir(t)
 	path := filepath.Join(dir, pidFileName)
@@ -226,8 +210,8 @@ func TestReadPidFileWithCheckInvalidFile(t *testing.T) {
 		t.Error("expected nil for malformed pid file")
 	}
 
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("read changed the malformed PID file: %v", err)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Error("malformed PID file should be removed")
 	}
 }
 
@@ -235,8 +219,8 @@ func TestReadPidFileWithCheckInvalidFile(t *testing.T) {
 func TestRemovePidFile(t *testing.T) {
 	dir := tmpDir(t)
 
-	if _, err := WritePidFile(dir, "127.0.0.1", 18790); err != nil {
-		t.Fatalf("WritePidFile failed: %v", err)
+	if _, err := WriteIPCPidFile(dir); err != nil {
+		t.Fatalf("WriteIPCPidFile failed: %v", err)
 	}
 
 	RemovePidFile(dir)
@@ -302,18 +286,18 @@ func TestRemovePidFileIfPIDMismatch(t *testing.T) {
 	}
 }
 
-// TestWritePidFileContainerPID1 verifies that a leftover PID file with PID 1
+// TestWriteIPCPidFileContainerPID1 verifies that a leftover PID file with PID 1
 // (typical container entrypoint) is treated as stale and overwritten.
-func TestWritePidFileContainerPID1(t *testing.T) {
+func TestWriteIPCPidFileContainerPID1(t *testing.T) {
 	dir := tmpDir(t)
 
 	stale := PidFileData{PID: 1, Token: "deadbeef12345678deadbeef12345678"}
 	raw, _ := json.MarshalIndent(stale, "", "  ")
 	os.WriteFile(filepath.Join(dir, pidFileName), raw, 0o600)
 
-	data, err := WritePidFile(dir, "127.0.0.1", 18790)
+	data, err := WriteIPCPidFile(dir)
 	if err != nil {
-		t.Fatalf("WritePidFile should treat PID 1 as stale, got error: %v", err)
+		t.Fatalf("WriteIPCPidFile should treat PID 1 as stale, got error: %v", err)
 	}
 	if data.PID != os.Getpid() {
 		t.Errorf("PID = %d, want %d", data.PID, os.Getpid())
@@ -321,7 +305,7 @@ func TestWritePidFileContainerPID1(t *testing.T) {
 }
 
 // TestReadPidFileWithCheckContainerPID1 verifies that a leftover PID file
-// with PID 1 is treated as stale.
+// with PID 1 is treated as stale and cleaned up.
 func TestReadPidFileWithCheckContainerPID1(t *testing.T) {
 	if os.Getpid() == 1 {
 		t.Skip("test not meaningful when running as PID 1")
@@ -337,6 +321,9 @@ func TestReadPidFileWithCheckContainerPID1(t *testing.T) {
 		t.Error("expected nil for PID 1 leftover")
 	}
 
+	if _, err := os.Stat(filepath.Join(dir, pidFileName)); !os.IsNotExist(err) {
+		t.Error("PID 1 leftover file should be removed")
+	}
 }
 
 // TestReadPidFileUnlockedInvalidJSON returns error for malformed content.

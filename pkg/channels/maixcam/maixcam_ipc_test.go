@@ -25,7 +25,7 @@ func TestSharedHTTPUpgradePreservesDeviceBytes(t *testing.T) {
 	t.Cleanup(messageBus.Close)
 	channel, err := NewMaixCamChannel(&config.Channel{}, &config.MaixCamSettings{}, messageBus)
 	require.NoError(t, err)
-	require.NoError(t, channel.StartOnSharedHTTP(t.Context()))
+	require.NoError(t, channel.Start(t.Context()))
 	t.Cleanup(func() { _ = channel.Stop(t.Context()) })
 	mux := http.NewServeMux()
 	for pattern, handler := range channel.SharedHTTPRoutes() {

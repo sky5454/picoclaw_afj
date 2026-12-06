@@ -3,8 +3,9 @@ package packageinfo
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/sipeed/picoclaw/pkg/plugins/internal/pluginjson"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/plugins/internal/pluginjson"
 )
 
 func ValidName(name string) bool {

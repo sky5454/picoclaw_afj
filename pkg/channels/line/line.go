@@ -124,7 +124,7 @@ func (c *LINEChannel) Stop(ctx context.Context) error {
 	return nil
 }
 
-// WebhookPath returns the configured public callback path.
+// WebhookPath returns the path for registering on the shared HTTP server.
 func (c *LINEChannel) WebhookPath() string {
 	if c.config.WebhookPath != "" {
 		return c.config.WebhookPath
@@ -133,7 +133,10 @@ func (c *LINEChannel) WebhookPath() string {
 }
 
 func (c *LINEChannel) SharedHTTPRoutes() map[string]http.Handler {
-	return map[string]http.Handler{http.MethodPost + " " + channels.LINEWebhookIPCPath: c}
+	return map[string]http.Handler{
+		http.MethodPost + " " + channels.LINEWebhookIPCPath: c,
+		http.MethodPost + " " + c.WebhookPath():             c,
+	}
 }
 
 // ServeHTTP implements http.Handler for the shared HTTP server.

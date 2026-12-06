@@ -3,6 +3,7 @@ package weixin
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ func normalizeAuthFlow(opts AuthFlowOpts) AuthFlowOpts {
 }
 
 func startQRCode(ctx context.Context, opts AuthFlowOpts) (qrState, string, error) {
-	api, err := NewApiClient(opts.BaseURL, "", opts.Proxy)
+	api, err := newQRClient(opts.BaseURL, opts.Proxy)
 	if err != nil {
 		return qrState{}, "", errors.New("could not initialize WeChat QR login")
 	}
@@ -65,7 +66,7 @@ func pollQRCode(ctx context.Context, opts AuthFlowOpts, state *qrState) (StatusR
 		}
 		baseURL = "https://" + state.PollHost + "/"
 	}
-	api, err := NewApiClient(baseURL, "", opts.Proxy)
+	api, err := newQRClient(baseURL, opts.Proxy)
 	if err != nil {
 		return StatusResponse{}, err
 	}
@@ -83,6 +84,22 @@ func pollQRCode(ctx context.Context, opts AuthFlowOpts, state *qrState) (StatusR
 		state.Status = qrScanned
 	}
 	return *response, nil
+}
+
+func newQRClient(baseURL, proxy string) (*ApiClient, error) {
+	client, err := NewApiClient(baseURL, "", proxy)
+	if err != nil {
+		return nil, err
+	}
+	client.HttpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) < 10 && req.URL.Scheme == via[0].URL.Scheme && req.URL.Host == via[0].URL.Host &&
+			req.URL.User == nil {
+			return nil
+		}
+		// iLink provides cross-host handoffs in the JSON polling response.
+		return http.ErrUseLastResponse
+	}
+	return client, nil
 }
 
 // Redirects are selected by iLink. Only iLink hosts may receive its QR code,

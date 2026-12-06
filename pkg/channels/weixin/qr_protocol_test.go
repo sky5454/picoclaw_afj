@@ -32,7 +32,10 @@ func TestCoreQRProtocolPersistsBindingWithoutReturningCredentials(t *testing.T) 
 				return
 			}
 			_ = json.NewEncoder(w).Encode(StatusResponse{
-				Status: qrConfirmed, BotToken: fixtureToken, IlinkBotID: "fixture-account", Baseurl: "https://example.com/",
+				Status:     qrConfirmed,
+				BotToken:   fixtureToken,
+				IlinkBotID: "fixture-account",
+				Baseurl:    "https://example.com/",
 			})
 		default:
 			http.NotFound(w, r)
@@ -93,4 +96,23 @@ func TestCoreQRProtocolExpiredOrInvalidHostDoesNotPoll(t *testing.T) {
 	_, err = executeQRRequest(t.Context(), "", qrRequest{Action: "poll", State: state}, AuthFlowOpts{})
 	require.Error(t, err)
 	require.True(t, validQRRedirectHost("ilinkai-sz.weixin.qq.com"))
+}
+
+func TestCoreQRProtocolDoesNotFollowCrossOriginHTTPRedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("QR request followed a cross-origin HTTP redirect")
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(other.Close)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	t.Cleanup(upstream.Close)
+
+	var output bytes.Buffer
+	request := bytes.NewBufferString(`{"action":"start"}`)
+	require.NoError(t, ServeQRRequest(t.Context(), "", request, &output, AuthFlowOpts{BaseURL: upstream.URL}))
+	var reply qrReply
+	require.NoError(t, json.Unmarshal(output.Bytes(), &reply))
+	require.Equal(t, "error", reply.Status)
 }

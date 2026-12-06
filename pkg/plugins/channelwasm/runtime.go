@@ -63,8 +63,8 @@ func Open(ctx context.Context, pkg Package, opts Options) (*Instance, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, moduleOpenLimit)
 	defer cancel()
-	if err := inspectModule(ctx, data, opts.MemoryPages); err != nil {
-		return nil, err
+	if inspectErr := inspectModule(ctx, data, opts.MemoryPages); inspectErr != nil {
+		return nil, inspectErr
 	}
 	compiled, err := extism.NewCompiledPlugin(ctx, extism.Manifest{
 		Wasm:         []extism.Wasm{extism.WasmData{Data: data}},
@@ -106,7 +106,8 @@ func inspectModule(ctx context.Context, data []byte, memoryPages uint32) error {
 	if !ok {
 		return errors.New("channel plugin does not export channel_step")
 	}
-	if results := step.ResultTypes(); len(step.ParamTypes()) != 0 || len(results) != 1 || results[0] != api.ValueTypeI32 {
+	if results := step.ResultTypes(); len(step.ParamTypes()) != 0 || len(results) != 1 ||
+		results[0] != api.ValueTypeI32 {
 		return errors.New("channel_step must take no arguments and return i32")
 	}
 	return nil

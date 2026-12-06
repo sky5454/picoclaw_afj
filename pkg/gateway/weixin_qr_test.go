@@ -16,38 +16,72 @@ import (
 	"github.com/sipeed/picoclaw/pkg/health"
 )
 
-func TestWeixinQRRequiresGatewayBearer(t *testing.T) {
+func TestWeixinQRRequiresGatewayAuthorization(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
-	require.NoError(t, config.SaveConfig(configPath, config.DefaultConfig()))
-	server := health.NewServer("fixture-gateway-secret")
+	for _, tc := range []struct {
+		name, method, token, configPath string
+		want                            int
+	}{
+		{name: "no authorization", method: http.MethodPost, want: http.StatusUnauthorized},
+		{name: "wrong authorization", method: http.MethodPost, token: "wrong", want: http.StatusUnauthorized},
+		{name: "method restriction", method: http.MethodGet, token: "test-token", want: http.StatusMethodNotAllowed},
+		{name: "config scope", method: http.MethodPost, token: "test-token", configPath: configPath + ".different", want: http.StatusConflict},
+		{name: "authorized reaches protocol", method: http.MethodPost, token: "test-token", configPath: configPath, want: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			server := health.NewHandler("test-token")
+			registerWeixinQR(server, configPath)
+			server.RegisterOnMux(mux)
+			req := httptest.NewRequest(tc.method, weixin.QRProtocolPath, strings.NewReader(`{"action":"invalid"}`))
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			req.Header.Set("X-Picoclaw-Config-Path", tc.configPath)
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, req)
+			if response.Code != tc.want {
+				t.Fatalf("status = %d, want %d", response.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestWeixinQRReportsOnlyConfiguredDriver(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	if err := config.SaveConfig(configPath, config.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	server := health.NewHandler("fixture-bearer")
 	registerWeixinQR(server, configPath)
 	mux := http.NewServeMux()
 	server.RegisterOnMux(mux)
-	const expired = `{"action":"poll","state":{"code":"fixture","status":"wait","expires_at":"2001-01-01T00:00:00Z"}}`
-	post := func(token, expectedConfig, body string) *httptest.ResponseRecorder {
-		t.Helper()
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, weixin.QRProtocolPath, strings.NewReader(body))
-		if token != "" {
-			r.Header.Set("Authorization", "Bearer "+token)
-		}
-		if expectedConfig != "" {
-			r.Header.Set("X-PicoClaw-Config-Path", expectedConfig)
-		}
-		mux.ServeHTTP(w, r)
-		return w
+	req := httptest.NewRequest(http.MethodPost, weixin.QRProtocolPath, strings.NewReader(`{"action":"info"}`))
+	req.Header.Set("Authorization", "Bearer fixture-bearer")
+	req.Header.Set("X-Picoclaw-Config-Path", configPath)
+	result := httptest.NewRecorder()
+	mux.ServeHTTP(result, req)
+	if result.Code != http.StatusOK || result.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("status %d, cache policy %q", result.Code, result.Header().Get("Cache-Control"))
 	}
-	require.Equal(t, http.StatusUnauthorized, post("", "", expired).Code)
-	require.Equal(t, http.StatusConflict, post("fixture-gateway-secret", "different-config.json", expired).Code)
-	reply := post("fixture-gateway-secret", configPath, expired)
-	require.Equal(t, http.StatusOK, reply.Code)
-	require.JSONEq(t, `{"status":"expired"}`, reply.Body.String())
-	require.Equal(t, "no-store", reply.Header().Get("Cache-Control"))
+	require.JSONEq(t, `{"status":"ok","adapter":{"id":"native"}}`, result.Body.String())
+}
 
-	const info = `{"action":"info"}`
-	require.Equal(t, http.StatusUnauthorized, post("", "", info).Code)
-	reply = post("fixture-gateway-secret", configPath, info)
-	require.Equal(t, http.StatusOK, reply.Code)
-	require.JSONEq(t, `{"status":"ok","adapter":{"id":"native"}}`, reply.Body.String())
-	require.Equal(t, "no-store", reply.Header().Get("Cache-Control"))
+func TestWeixinQRReportsExpiredPoll(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, config.SaveConfig(configPath, config.DefaultConfig()))
+	mux := http.NewServeMux()
+	server := health.NewHandler("fixture-bearer")
+	registerWeixinQR(server, configPath)
+	server.RegisterOnMux(mux)
+	request := httptest.NewRequest(http.MethodPost, weixin.QRProtocolPath, strings.NewReader(
+		`{"action":"poll","state":{"code":"fixture","status":"wait","expires_at":"2001-01-01T00:00:00Z"}}`,
+	))
+	request.Header.Set("Authorization", "Bearer fixture-bearer")
+	request.Header.Set("X-Picoclaw-Config-Path", configPath)
+	result := httptest.NewRecorder()
+	mux.ServeHTTP(result, request)
+	require.Equal(t, http.StatusOK, result.Code)
+	require.Equal(t, "no-store", result.Header().Get("Cache-Control"))
+	require.JSONEq(t, `{"status":"expired"}`, result.Body.String())
 }

@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/plugins/internal/pluginjson"
+	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 )
 
 func Expand(value, root, data string) string {

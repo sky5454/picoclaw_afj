@@ -31,5 +31,6 @@ func TestNewGatewayCommand(t *testing.T) {
 	assert.True(t, cmd.HasFlags())
 	assert.NotNil(t, cmd.Flags().Lookup("debug"))
 	assert.NotNil(t, cmd.Flags().Lookup("allow-empty"))
-	assert.NotEmpty(t, cmd.Flags().Lookup("host").Deprecated)
+	assert.Nil(t, cmd.Flags().Lookup("host"))
+	assert.Nil(t, cmd.Flags().Lookup("ipc"))
 }

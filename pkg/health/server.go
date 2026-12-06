@@ -37,17 +37,13 @@ type StatusResponse struct {
 	PID    int    `json:"pid,omitempty"`
 }
 
-func NewServer(token string) *Server {
-	return &Server{
-		ready:     false,
-		startTime: time.Now(),
-		authToken: token,
-		protected: make(map[string]http.Handler),
-	}
+// NewHandler constructs health endpoints for an existing HTTP server.
+func NewHandler(token string) *Server {
+	return &Server{startTime: time.Now(), authToken: token, protected: make(map[string]http.Handler)}
 }
 
 // RegisterProtectedHandler registers an internal endpoint protected by the
-// gateway bearer token. Call it before mounting the handlers with RegisterOnMux.
+// gateway bearer token. Register it before mounting the shared IPC mux.
 func (s *Server) RegisterProtectedHandler(pattern string, handler http.Handler) {
 	if s == nil || handler == nil {
 		return

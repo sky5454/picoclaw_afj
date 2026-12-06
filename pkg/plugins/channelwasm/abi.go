@@ -241,7 +241,8 @@ func validHTTP(spec HTTP) bool {
 }
 
 func validIdentifier(value string) bool {
-	return value != "" && len(value) <= 512 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n")
+	return value != "" && len(value) <= 512 && strings.TrimSpace(value) == value &&
+		!strings.ContainsAny(value, "\x00\r\n")
 }
 
 func isJSONObject(raw []byte) bool {

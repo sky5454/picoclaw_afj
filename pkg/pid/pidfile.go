@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 const pidFileName = ".picoclaw.pid"
 
-// TransportIPC identifies a gateway serving over local IPC.
+// TransportIPC identifies a gateway serving on its private local IPC endpoint.
 const TransportIPC = "ipc"
 
 var errInvalidPidFile = errors.New("invalid pid file")
@@ -27,9 +28,9 @@ type PidFileData struct {
 	PID       int    `json:"pid"`
 	Token     string `json:"token"`
 	Version   string `json:"version"`
-	Transport string `json:"transport,omitempty"`
 	Port      int    `json:"port,omitempty"`
 	Host      string `json:"host,omitempty"`
+	Transport string `json:"transport,omitempty"`
 }
 
 var pidMu sync.Mutex
@@ -49,105 +50,88 @@ func generateToken() string {
 	return hex.EncodeToString(b)
 }
 
-// WritePidFile creates (or overwrites) the PID file atomically.
-// It returns an error if another gateway instance appears to be running
-// (a valid PID file exists with a live process).
-func WritePidFile(homePath, host string, port int) (*PidFileData, error) {
-	return writePidFile(homePath, PidFileData{Host: host, Port: port})
-}
-
-// WriteIPCPidFile publishes the identity of a gateway that has claimed its IPC listener.
+// WriteIPCPidFile publishes the PID and bearer token after claiming the IPC endpoint.
 func WriteIPCPidFile(homePath string) (*PidFileData, error) {
-	return writePidFile(homePath, PidFileData{Transport: TransportIPC})
-}
-
-func writePidFile(homePath string, next PidFileData) (*PidFileData, error) {
 	pidMu.Lock()
 	defer pidMu.Unlock()
+
+	if err := os.MkdirAll(homePath, 0o755); err != nil {
+		return nil, fmt.Errorf("failed to create pid directory: %w", err)
+	}
+	release, err := lockPidFile(homePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock gateway PID file: %w", err)
+	}
+	defer release()
 
 	pidPath := pidFilePath(homePath)
 
 	// Check for existing PID file → singleton enforcement.
-	if data, err := readPidFileUnlocked(pidPath); err == nil {
-		// An older gateway may use TCP and an independently named executable.
-		// Keep any live PID file during IPC migration, even when its owner
-		// cannot be identified from the executable name.
-		if next.Transport == TransportIPC && isProcessRunning(data.PID) &&
-			(data.PID != 1 || isPicoclawProcess(data.PID)) {
-			return nil, fmt.Errorf("gateway PID file belongs to a live process (PID: %d, version: %s)", data.PID, data.Version)
+	if data, readErr := readPidFileUnlocked(pidPath); readErr == nil {
+		if isProcessRunning(data.PID) && (data.PID != 1 || isPicoclawProcess(data.PID)) {
+			return nil, fmt.Errorf(
+				"gateway PID file belongs to a live process (PID: %d, version: %s)",
+				data.PID,
+				data.Version,
+			)
 		}
-		if os.Getpid() != data.PID {
-			logger.Infof("found pid file (PID: %d, version: %s)", data.PID, data.Version)
-			// PID 1 is typically init/systemd on the host or the entrypoint
-			// inside a container. When a container stops and leaves behind a
-			// PID file on a shared volume, the host's PID 1 (init) would
-			// pass the isProcessRunning check, blocking new gateway starts.
-			// Treat recorded PID 1 as always stale.
-			if data.PID != 1 && isProcessRunning(data.PID) {
-				// Verify the process is actually a picoclaw instance.
-				// If the PID was reused by an unrelated process
-				// (e.g. systemd-resolved after a kill -9), treat
-				// the PID file as stale and proceed with startup.
-				if isPicoclawProcess(data.PID) {
-					return nil, fmt.Errorf("gateway is already running (PID: %d, version: %s)", data.PID, data.Version)
-				}
-				logger.Warnf("found pid file (PID: %d) but process is not picoclaw", data.PID)
-			}
-			logger.Warnf("replacing stale pid file for PID %d: %s", data.PID, pidPath)
-		}
-	} else if !os.IsNotExist(err) && !errors.Is(err, errInvalidPidFile) {
-		return nil, fmt.Errorf("failed to read existing pid file: %w", err)
+		logger.Warnf("replacing stale gateway PID record for PID %d", data.PID)
+	} else if !errors.Is(readErr, os.ErrNotExist) && !errors.Is(readErr, errInvalidPidFile) {
+		return nil, fmt.Errorf("failed to read current gateway PID file: %w", readErr)
 	}
 
-	next.PID = os.Getpid()
-	next.Version = config.GetVersion()
-	next.Token = generateToken()
-
+	next := PidFileData{PID: os.Getpid(), Version: config.GetVersion(), Token: generateToken(), Transport: TransportIPC}
 	raw, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal pid file: %w", err)
 	}
 
-	// Ensure parent directory exists.
-	dir := filepath.Dir(pidPath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("failed to create pid directory: %w", err)
-	}
-
-	// Write atomically via temp file + rename.
-	tmp, err := os.CreateTemp(dir, pidFileName+".*")
-	if err != nil {
-		return nil, fmt.Errorf("failed to create temporary pid file: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	_, writeErr := tmp.Write(raw)
-	if err := errors.Join(writeErr, tmp.Close()); err != nil {
+	if err := fileutil.WriteFileAtomic(pidPath, raw, 0o600); err != nil {
 		return nil, fmt.Errorf("failed to write pid file: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), pidPath); err != nil {
-		return nil, fmt.Errorf("failed to rename pid file: %w", err)
 	}
 	logger.Debugf("wrote pid file: %s success", pidPath)
 
 	return &next, nil
 }
 
+// Lock the stable sidecar while replacing or removing PID metadata. A lock
+// on the PID file itself would belong to the old inode after an atomic rename.
+func lockPidFile(homePath string) (func(), error) {
+	lock, err := os.OpenFile(pidFilePath(homePath)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockPIDHandle(lock); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return func() { _ = lock.Close() }, nil
+}
+
 // ReadPidFileWithCheck reads the PID file and additionally checks if
 // the recorded process is still alive. Returns nil if the file is
-// missing, unreadable, or the process has exited. Readers leave stale files
-// for the next gateway owner to replace.
+// missing, unreadable, or the process has exited.
 func ReadPidFileWithCheck(homePath string) *PidFileData {
 	pidMu.Lock()
 	defer pidMu.Unlock()
 
 	pidPath := pidFilePath(homePath)
+	if _, err := os.Stat(pidPath); err != nil {
+		return nil
+	}
+	release, err := lockPidFile(homePath)
+	if err != nil {
+		return nil
+	}
+	defer release()
 	data, err := readPidFileUnlocked(pidPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
 		if errors.Is(err, errInvalidPidFile) {
-			logger.Debugf("invalid pid file: %s (%v)", pidPath, err)
+			logger.Warnf("invalid pid file, remove it: %s (%v)", pidPath, err)
+			_ = os.Remove(pidPath)
 			return nil
 		}
 		logger.Debugf("failed to read pid file: %s", err)
@@ -157,12 +141,14 @@ func ReadPidFileWithCheck(homePath string) *PidFileData {
 	// Treat PID 1 as stale when we are not PID 1 ourselves (container
 	// leftover on a shared volume — host PID 1 is init, not gateway).
 	if data.PID == 1 && os.Getpid() != 1 && (data.Transport != TransportIPC || !isPicoclawProcess(data.PID)) {
-		logger.Debugf("stale container PID 1: %s", pidPath)
+		logger.Debugf("stale container PID 1, remove pid file: %s", pidPath)
+		os.Remove(pidPath)
 		return nil
 	}
 
 	if !isProcessRunning(data.PID) {
-		logger.Debugf("process not running: %s", pidPath)
+		logger.Debugf("process not running, remove pid file: %s", pidPath)
+		os.Remove(pidPath)
 		return nil
 	}
 
@@ -175,6 +161,14 @@ func RemovePidFile(homePath string) {
 	defer pidMu.Unlock()
 
 	pidPath := pidFilePath(homePath)
+	if _, err := os.Stat(pidPath); err != nil {
+		return
+	}
+	release, err := lockPidFile(homePath)
+	if err != nil {
+		return
+	}
+	defer release()
 	// Only remove if the PID matches our own process (avoid deleting
 	// a file that belongs to a newer gateway instance).
 	if data, err := readPidFileUnlocked(pidPath); err == nil {
@@ -190,31 +184,36 @@ func RemovePidFile(homePath string) {
 // RemovePidFileIfPID deletes the PID file only when the recorded PID matches
 // expectedPID. It returns true when the file is removed successfully.
 func RemovePidFileIfPID(homePath string, expectedPID int) bool {
-	return removePidFileIf(homePath, expectedPID, func(*PidFileData) bool { return true })
+	return removeMatching(homePath, expectedPID, "")
 }
 
-// RemovePidFileIfMatch removes the record only if its PID and token both match.
-func RemovePidFileIfMatch(homePath string, expectedPID int, expectedToken string) bool {
-	if expectedToken == "" {
+// RemovePidFileIfMatch removes only the PID file for the supplied gateway run.
+func RemovePidFileIfMatch(homePath string, expectedPID int, token string) bool {
+	if token == "" {
 		return false
 	}
-	return removePidFileIf(homePath, expectedPID, func(data *PidFileData) bool { return data.Token == expectedToken })
+	return removeMatching(homePath, expectedPID, token)
 }
 
-func removePidFileIf(homePath string, expectedPID int, match func(*PidFileData) bool) bool {
+func removeMatching(homePath string, expectedPID int, token string) bool {
 	if expectedPID <= 0 {
 		return false
 	}
 
 	pidMu.Lock()
 	defer pidMu.Unlock()
+	release, err := lockPidFile(homePath)
+	if err != nil {
+		return false
+	}
+	defer release()
 
 	pidPath := pidFilePath(homePath)
 	data, err := readPidFileUnlocked(pidPath)
 	if err != nil {
 		return false
 	}
-	if data.PID != expectedPID || !match(data) {
+	if data.PID != expectedPID || (token != "" && data.Token != token) {
 		return false
 	}
 	if err := os.Remove(pidPath); err != nil {

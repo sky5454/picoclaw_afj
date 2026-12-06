@@ -329,7 +329,7 @@ func TestExecuteReload_RejectsInvalidConfigAndResetsFlag(t *testing.T) {
 
 	runningServices := &services{}
 	runningServices.reloading.Store(true)
-	runningServices.HealthServer = health.NewServer("")
+	runningServices.HealthServer = health.NewHandler("")
 
 	badCfg := config.DefaultConfig()
 	badCfg.ModelList = []*config.ModelConfig{{ModelName: "incomplete"}}

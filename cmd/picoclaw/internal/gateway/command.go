@@ -24,7 +24,7 @@ func NewGatewayCommand() *cobra.Command {
 		Aliases: []string{"g"},
 		Short:   "Start picoclaw gateway",
 		Args:    cobra.NoArgs,
-		PreRunE: func(_ *cobra.Command, _ []string) error {
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			if noTruncate && !debug {
 				return fmt.Errorf("the --no-truncate option can only be used in conjunction with --debug (-d)")
 			}
@@ -36,8 +36,14 @@ func NewGatewayCommand() *cobra.Command {
 
 			return nil
 		},
-		RunE: func(_ *cobra.Command, _ []string) error {
-			return gateway.Run(debug, internal.GetPicoclawHome(), internal.GetConfigPath(), allowEmpty)
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return gateway.RunContext(
+				cmd.Context(),
+				debug,
+				internal.GetPicoclawHome(),
+				internal.GetConfigPath(),
+				allowEmpty,
+			)
 		},
 	}
 
@@ -50,8 +56,7 @@ func NewGatewayCommand() *cobra.Command {
 		false,
 		"Continue starting even when no default model is configured",
 	)
-	cmd.Flags().String("host", "", "Legacy gateway host")
-	_ = cmd.Flags().MarkDeprecated("host", "the gateway now uses local IPC")
+
 	cmd.AddCommand(&cobra.Command{
 		Use:   "health",
 		Short: "Check the running gateway over local IPC",

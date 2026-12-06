@@ -28,9 +28,9 @@ type Cursor struct {
 // stable platform message key, including the conversation when needed for
 // uniqueness within the account.
 type InboxMessage struct {
-	ID      string
-	ChatID  string
-	Payload []byte
+	ID      string `json:"ID"`
+	ChatID  string `json:"ChatID"`
+	Payload []byte `json:"Payload"`
 }
 
 // PollMessage separates provider-private reply state from the inbox payload.
@@ -94,7 +94,11 @@ func (s *Store) ResumeNative(ctx context.Context, cursor string, contexts map[st
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "UPDATE poll_state SET cursor = ?, revision = revision + 1 WHERE id = 1", cursor); err != nil {
+	if _, err := tx.ExecContext(
+		ctx,
+		"UPDATE poll_state SET cursor = ?, revision = revision + 1 WHERE id = 1",
+		cursor,
+	); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM native_reply"); err != nil {
@@ -170,8 +174,9 @@ func insertInboxMessage(ctx context.Context, tx *sql.Tx, message PollMessage) er
 	}
 	if count == 0 {
 		var chatID string
-		if err := tx.QueryRowContext(ctx, "SELECT chat_id FROM inbox WHERE id = ?", message.ID).Scan(&chatID); err != nil {
-			return err
+		if scanErr := tx.QueryRowContext(ctx, "SELECT chat_id FROM inbox WHERE id = ?", message.ID).
+			Scan(&chatID); scanErr != nil {
+			return scanErr
 		}
 		if chatID != message.ChatID {
 			return errors.New("a poll message ID belongs to a different chat")
@@ -214,7 +219,12 @@ func insertNativeReplies(ctx context.Context, tx *sql.Tx, contexts map[string]st
 		if reply == "" {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO native_reply (chat_id, reply_context) VALUES (?, ?)", chatID, []byte(reply)); err != nil {
+		if _, err := tx.ExecContext(
+			ctx,
+			"INSERT INTO native_reply (chat_id, reply_context) VALUES (?, ?)",
+			chatID,
+			[]byte(reply),
+		); err != nil {
 			return err
 		}
 	}
@@ -270,7 +280,12 @@ func (s *Store) Ack(ctx context.Context, id string) error {
 func (s *Store) ReplyContext(ctx context.Context, chatID, messageID string) ([]byte, error) {
 	var row *sql.Row
 	if messageID != "" {
-		row = s.db.QueryRowContext(ctx, "SELECT reply_context FROM inbox WHERE chat_id = ? AND id = ?", chatID, messageID)
+		row = s.db.QueryRowContext(
+			ctx,
+			"SELECT reply_context FROM inbox WHERE chat_id = ? AND id = ?",
+			chatID,
+			messageID,
+		)
 	} else {
 		row = s.db.QueryRowContext(ctx, `SELECT COALESCE(
 			(SELECT reply_context FROM native_reply WHERE chat_id = ?),

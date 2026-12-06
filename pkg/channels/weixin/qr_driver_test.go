@@ -51,7 +51,9 @@ func TestWasmQRDriverConvertsContinuationAndKeepsBindingPrivate(t *testing.T) {
 			case 3:
 				require.Equal(t, channelwasm.OpLoginPoll, op)
 				require.Equal(t, map[string]string{"qr_handle": fixtureQRHandle, "poll_host": fixtureQRHost}, input)
-				return &pluginFailure{protocol: channelwasm.ProtocolError{Retryable: true, Message: fixtureQRToken}}
+				return &pluginProtocolError{
+					protocol: channelwasm.ProtocolError{Retryable: true, Message: fixtureQRToken},
+				}
 			case 4:
 				require.Equal(t, channelwasm.OpLoginPoll, op)
 				*login = channelwasm.Login{
@@ -99,11 +101,19 @@ func TestWasmQRDriverRejectsUntrustedRedirectAndBindingOrigins(t *testing.T) {
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			identity := qrPluginRevision{ID: "fixture-weixin", ABI: channelwasm.ABI, Digest: "fixture-revision"}
-			driver := qrDriver{plugin: &identity, step: func(_ context.Context, _ string, _ map[string]string, output any) error {
-				*output.(*channelwasm.Login) = item.login
-				return nil
-			}}
-			state := qrState{Code: fixtureQRHandle, Status: qrWait, ExpiresAt: time.Now().Add(time.Minute), Plugin: &identity}
+			driver := qrDriver{
+				plugin: &identity,
+				step: func(_ context.Context, _ string, _ map[string]string, output any) error {
+					*output.(*channelwasm.Login) = item.login
+					return nil
+				},
+			}
+			state := qrState{
+				Code:      fixtureQRHandle,
+				Status:    qrWait,
+				ExpiresAt: time.Now().Add(time.Minute),
+				Plugin:    &identity,
+			}
 			configPath := filepath.Join(t.TempDir(), "must-not-create.json")
 			reply := driver.pollReply(t.Context(), configPath, &state)
 			require.Equal(t, "error", reply.Status)
@@ -201,11 +211,16 @@ func TestWasmQRProtocolWithCompiledPlugin(t *testing.T) {
 		default:
 			return nil, errors.New("unexpected QR request path")
 		}
-		body, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
+		body, marshalErr := json.Marshal(payload)
+		if marshalErr != nil {
+			return nil, marshalErr
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{},
+			Body:       io.NopCloser(bytes.NewReader(body)),
+			Request:    r,
+		}, nil
 	}))
 	started, raw := runWasmQRRequest(t, configPath, "start", nil)
 	require.Equal(t, qrWait, started.Status)

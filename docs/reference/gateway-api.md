@@ -7,6 +7,34 @@ The core gateway serves HTTP over local IPC scoped to the current OS user and Pi
 
 The separate workbench owns the dashboard REST API and the browser's authenticated Pico proxy. [Workbench guide](../guides/webui.md)
 
+## Private local transport / 本机私有传输
+
+Start `picoclaw gateway` under the same OS account and with the same data home as the client. Go clients use `http.Client{Transport: gatewayipc.Transport(home)}`. A request to `http://gateway.local/health` writes an HTTP/1.1 request to the local endpoint. Linux uses a mode-0600 socket inside a mode-0700 user directory. Windows uses a named pipe restricted to the current user and clients verify its owner. The gateway management bearer and the Pico channel token have separate scopes.
+
+For example, the workbench schedules a reload with the following HTTP message. Each line ends in CRLF and a blank line terminates the headers.
+
+```http
+POST /reload HTTP/1.1
+Host: gateway.local
+Authorization: Bearer <gateway-management-token>
+Content-Length: 0
+
+```
+
+A successful request returns HTTP 202. Poll `GET /reload/status` with the same credential to check the outcome. For chat the client sends an HTTP Upgrade to `/pico/ws` with its Pico channel credential. After the 101 response, messages and events use WebSocket framing and Pico JSON envelopes as described below.
+
+客户端与 Core 使用同一系统账号和数据目录。命名管道或 Unix 域套接字承载标准 HTTP/1.1 请求与响应。`gateway.local` 是逻辑主机名。管理操作使用 HTTP 方法、路径、状态码和网关令牌，聊天则通过 `/pico/ws` 握手升级为 WebSocket，随后使用 Pico JSON 消息帧。浏览器登录和面板会话由独立的工作台后端处理。
+
+## Connection and contract evolution
+
+This revision has a single local IPC listener. The workbench uses a channel token for the chat WebSocket and a gateway management bearer for protected control routes. The public browser API is implemented separately. A browser-facing backend that holds both credentials must enforce its own authorization before forwarding requests.
+
+The proposed next protocol separates **chat connections** from **trusted local control connections**. A chat connection should only route session messages, their events, and authorized attachments. A client holding a chat credential must be unable to invoke a control operation through that connection, even by changing its HTTP method or path. The trusted control service would accept IPC connections and verify an independent control identity. A network-facing proxy must never grant that identity merely because its own connection to Core is local. The same workbench can use both connections when independently authorized. Trust provisioning and wire negotiation are future protocol work.
+
+For versioning, an OpenAPI description can cover the HTTP operations, and a separately versioned message schema can describe Pico WebSocket frames. Generating typed clients checks build-time usage. CI can compare the published and proposed contracts for incompatible changes, then pair independently built client and Core binaries for a wire-level test. Runtime capability negotiation is still needed for installations upgraded at different times.
+
+目前聊天与管理共用一个本机监听器，分别使用渠道凭据和管理凭据。下一版的目标是分离连接、路由和凭据，同一个工作台可在分别获授权后使用两条连接。聊天连接应无法调用控制操作；受信控制仅接受本机 IPC 并单独校验身份。计划用 OpenAPI 描述 HTTP 操作，用单独的消息 schema 描述 WebSocket 帧，由生成客户端、CI 契约比较和跨版本实测共同维护兼容性。受信身份签发和运行时协商留待后续实现。
+
 ## Gateway Endpoints
 
 | Method | Path | Purpose | Auth |
@@ -17,8 +45,7 @@ The separate workbench owns the dashboard REST API and the browser's authenticat
 | `GET` | `/reload/status` | Latest reload state: `{generation, in_progress, last_error, started_at, finished_at}` (405 for other methods) | Bearer token |
 | `GET` | `/pico/ws` | Pico channel WebSocket (only when the `pico` channel is enabled) | Pico token |
 | `GET`/`HEAD` | `/pico/media/{id}` | Attachment download (`content-disposition: inline` for images) | Pico token |
-| `POST` | `/webhook/line` | LINE channel webhook; path configurable via `LINE.webhook_path` | LINE signature |
-| `POST` | `/internal/weixin/qr` | Start or poll WeChat QR binding when Weixin support is built in | Gateway bearer token |
+| `POST` | `/_ipc/line` | Forward a LINE webhook from the configured external path with its channel instance | LINE signature |
 
 Notes:
 
@@ -27,7 +54,11 @@ Notes:
 - **Channel handlers**: HTTP-based channels register their own routes on the same server (for example the LINE webhook above). A channel that is not enabled does not expose its routes.
 - **Health probe** can run inside the gateway container. Use `picoclaw gateway health` to request `/health` over IPC. [Docker guide](../guides/docker.md)
 
-The workbench backend can send one QR request to `picoclaw auth weixin --json` through stdin when the gateway is stopped. That command and the private IPC handler share the same protocol. A `start` reply supplies QR display content and continuation state. A `poll` request passes that state back unchanged. The backend keeps the continuation outside browser responses. On confirmation the core saves the binding to its configuration and returns the status and account ID. The CLI can still present the interactive QR flow with `picoclaw auth weixin`.
+### Private Weixin QR control
+
+The workbench backend uses `POST /internal/weixin/qr` over private IPC with the PID-file bearer token. The browser calls the workbench backend's authenticated QR flow
+routes and receives display data and status. Core keeps the polling continuation
+on the trusted local side and writes the bot token to the private security store.
 
 ## Pico WebSocket Protocol
 

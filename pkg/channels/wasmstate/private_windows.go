@@ -54,7 +54,8 @@ func makePrivateDirectory(path string) error {
 	if err != nil {
 		return err
 	}
-	if actualOwner == nil || !actualOwner.Equals(sid) || acl == nil || acl.AceCount != 1 || control&windows.SE_DACL_PROTECTED == 0 {
+	if actualOwner == nil || !actualOwner.Equals(sid) || acl == nil || acl.AceCount != 1 ||
+		control&windows.SE_DACL_PROTECTED == 0 {
 		return errors.New("delivery state directory requires a protected owner-only ACL")
 	}
 	var access *windows.ACCESS_ALLOWED_ACE

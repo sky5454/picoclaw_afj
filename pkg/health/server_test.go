@@ -237,14 +237,13 @@ func TestSetReady_Toggle(t *testing.T) {
 }
 
 func TestRegisterProtectedHandlerRequiresBearerToken(t *testing.T) {
-	s := NewServer("gateway-secret")
+	s := NewHandler("gateway-secret")
 	s.RegisterProtectedHandler("/internal/test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
 	mux := http.NewServeMux()
 	s.RegisterOnMux(mux)
-
 	unauthorized := httptest.NewRecorder()
 	mux.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/internal/test", nil))
 	if unauthorized.Code != http.StatusUnauthorized {
@@ -286,10 +285,10 @@ func TestRegisterOnMux(t *testing.T) {
 	}
 }
 
-func TestNewServer(t *testing.T) {
-	s := NewServer("")
+func TestNewHandler(t *testing.T) {
+	s := NewHandler("")
 	if s == nil {
-		t.Fatal("NewServer returned nil")
+		t.Fatal("NewHandler returned nil")
 	}
 	if s.ready {
 		t.Error("new server should not be ready by default")

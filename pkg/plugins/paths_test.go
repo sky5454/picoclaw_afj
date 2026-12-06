@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 )
 
 func TestPackageContainment(t *testing.T) {

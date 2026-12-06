@@ -11,12 +11,14 @@ import (
 type dynamicServeMux struct {
 	mu              sync.RWMutex
 	handlers        map[string]http.Handler
+	owners          map[string]string
 	channelHandlers map[string]map[string]http.Handler
 }
 
 func newDynamicServeMux() *dynamicServeMux {
 	return &dynamicServeMux{
 		handlers:        make(map[string]http.Handler),
+		owners:          make(map[string]string),
 		channelHandlers: make(map[string]map[string]http.Handler),
 	}
 }
@@ -40,38 +42,63 @@ func (dm *dynamicServeMux) Unhandle(pattern string) {
 	delete(dm.handlers, pattern)
 }
 
-func (dm *dynamicServeMux) handleChannel(pattern, name string, handler http.Handler) {
+func (dm *dynamicServeMux) handleChannel(pattern, owner string, handler http.Handler) bool {
 	dm.mu.Lock()
 	defer dm.mu.Unlock()
-	if dm.channelHandlers[pattern] == nil {
-		dm.channelHandlers[pattern] = make(map[string]http.Handler)
+	if _, path, ok := strings.Cut(pattern, " "); ok {
+		if _, reserved := dm.handlers[path]; reserved {
+			return false
+		}
+		if dm.channelHandlers[pattern] == nil {
+			dm.channelHandlers[pattern] = make(map[string]http.Handler)
+		}
+		dm.channelHandlers[pattern][owner] = handler
+		return true
 	}
-	dm.channelHandlers[pattern][name] = handler
+	if _, exists := dm.handlers[pattern]; exists {
+		return false
+	}
+	dm.handlers[pattern] = handler
+	dm.owners[pattern] = owner
+	return true
 }
 
-func (dm *dynamicServeMux) unhandleChannel(pattern, name string) {
+func (dm *dynamicServeMux) unhandleChannel(pattern, owner string) {
 	dm.mu.Lock()
 	defer dm.mu.Unlock()
-	delete(dm.channelHandlers[pattern], name)
+	if choices := dm.channelHandlers[pattern]; choices != nil {
+		delete(choices, owner)
+		if len(choices) == 0 {
+			delete(dm.channelHandlers, pattern)
+		}
+		return
+	}
+	if previous, exists := dm.owners[pattern]; exists && previous == owner {
+		delete(dm.owners, pattern)
+		delete(dm.handlers, pattern)
+	}
 }
 
 // ServeHTTP dispatches the request to the handler whose pattern best matches
 // the request URL path. It supports both exact path matches and subtree
 // (trailing-slash) prefix matches, choosing the longest prefix on collision.
 func (dm *dynamicServeMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if handler := dm.handler(r); handler != nil {
+	if handler := dm.match(r); handler != nil {
 		handler.ServeHTTP(w, r)
 		return
 	}
 	http.NotFound(w, r)
 }
 
-func (dm *dynamicServeMux) handler(r *http.Request) http.Handler {
+func (dm *dynamicServeMux) match(r *http.Request) http.Handler {
 	dm.mu.RLock()
 	defer dm.mu.RUnlock()
 
 	path := r.URL.Path
-	if choices, registered := dm.channelHandlers[r.Method+" "+path]; registered {
+	if h, ok := dm.handlers[path]; ok {
+		return h
+	}
+	if choices := dm.channelHandlers[r.Method+" "+path]; choices != nil {
 		name := r.Header.Get(SharedChannelHeader)
 		if path == MaixCamIPCPath && name == "" {
 			name = r.URL.Query().Get("channel")
@@ -85,11 +112,6 @@ func (dm *dynamicServeMux) handler(r *http.Request) http.Handler {
 			}
 		}
 		return choices[name]
-	}
-
-	// Exact match first.
-	if h, ok := dm.handlers[path]; ok {
-		return h
 	}
 
 	// Longest subtree prefix match (patterns ending with "/").

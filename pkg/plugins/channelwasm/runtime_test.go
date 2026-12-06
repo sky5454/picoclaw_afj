@@ -40,9 +40,13 @@ func fixturePackage(t *testing.T, workspace, id, file string, declaration Declar
 }
 
 func fixtureConfig() config.PluginsConfig {
-	return config.PluginsConfig{Enabled: true, Directories: []string{"plugins"}, Entries: map[string]config.PluginEntryConfig{
-		"fixture": {Enabled: true},
-	}}
+	return config.PluginsConfig{
+		Enabled:     true,
+		Directories: []string{"plugins"},
+		Entries: map[string]config.PluginEntryConfig{
+			"fixture": {Enabled: true},
+		},
+	}
 }
 
 func testPackage(t *testing.T, file string) Package {
@@ -100,14 +104,14 @@ func TestChannelWasmCloseCancelsRunningStep(t *testing.T) {
 	t.Cleanup(func() { _ = loop.Close(context.Background()) })
 	done := make(chan error, 1)
 	go func() {
-		_, err := loop.Step(t.Context(), sampleLoginRequest())
-		done <- err
+		_, stepErr := loop.Step(t.Context(), sampleLoginRequest())
+		done <- stepErr
 	}()
 	require.Eventually(t, func() bool { return len(loop.running) == 1 }, time.Second, time.Millisecond)
 	require.NoError(t, loop.Close(t.Context()))
 	select {
-	case err := <-done:
-		require.Error(t, err)
+	case stepErr := <-done:
+		require.Error(t, stepErr)
 	case <-time.After(time.Second):
 		t.Fatal("closing the host did not cancel the pending step")
 	}

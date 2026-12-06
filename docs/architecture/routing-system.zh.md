@@ -1,6 +1,6 @@
 ---
 lang: zh
-description: "在 PicoClaw 里，“路由系统”不是单一判断。 它实际上是组合起来的一条运行时决策链，负责决定：Pkg/routing 及其在 pkg/agent 中的集成方式。 它不讨论 web/ 目录下 launcher 的 HTTP ServeMux 路由，也不讨论前端 TanStack Router 文件路由。"
+description: "在 PicoClaw 里，“路由系统”不是单一判断。 它实际上是组合起来的一条运行时决策链，负责决定：Pkg/routing 及其在 pkg/agent 中的集成方式。 它不讨论 独立工作台后端的 HTTP 路由，也不讨论前端 TanStack Router 文件路由。"
 ---
 # 路由系统
 
@@ -14,7 +14,7 @@ description: "在 PicoClaw 里，“路由系统”不是单一判断。 它实�
 3. 这一轮该使用 agent 的主模型，还是配置中的轻量模型
 
 本文覆盖 `pkg/routing` 及其在 `pkg/agent` 中的集成方式。
-它不讨论 `web/` 目录下 launcher 的 HTTP `ServeMux` 路由，也不讨论前端 TanStack Router 文件路由。
+它不讨论 独立工作台后端的 HTTP 路由，也不讨论前端 TanStack Router 文件路由。
 
 ## 路由分层
 
@@ -158,6 +158,7 @@ type SessionPolicy struct {
 - `space`
 - `chat`
 - `topic`
+- `conversation`
 - `sender`
 
 非法项或重复项会被静默丢弃。

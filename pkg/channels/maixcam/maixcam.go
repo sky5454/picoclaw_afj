@@ -24,8 +24,6 @@ import (
 
 type MaixCamChannel struct {
 	*channels.BaseChannel
-	config     *config.MaixCamSettings
-	listener   net.Listener
 	ctx        context.Context
 	cancel     context.CancelFunc
 	clients    map[net.Conn]bool
@@ -54,45 +52,24 @@ func NewMaixCamChannel(
 
 	return &MaixCamChannel{
 		BaseChannel: base,
-		config:      cfg,
 		clients:     make(map[net.Conn]bool),
 	}, nil
 }
 
 func (c *MaixCamChannel) Start(ctx context.Context) error {
-	logger.InfoC("maixcam", "Starting MaixCam channel server")
-
-	addr := fmt.Sprintf("%s:%d", c.config.Host, c.config.Port)
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return fmt.Errorf("failed to listen on %s: %w", addr, err)
-	}
-
-	c.listener = listener
-	c.start(ctx)
-
-	logger.InfoCF("maixcam", "MaixCam server listening", map[string]any{
-		"host": c.config.Host,
-		"port": c.config.Port,
-	})
-
-	go c.acceptConnections()
-
-	return nil
-}
-
-func (c *MaixCamChannel) start(ctx context.Context) {
 	c.ctx, c.cancel = context.WithCancel(ctx)
 	c.SetRunning(true)
-}
-
-func (c *MaixCamChannel) StartOnSharedHTTP(ctx context.Context) error {
-	c.start(ctx)
 	return nil
 }
 
 func (c *MaixCamChannel) SharedHTTPRoutes() map[string]http.Handler {
-	return map[string]http.Handler{http.MethodGet + " " + channels.MaixCamIPCPath: http.HandlerFunc(c.upgrade)}
+	pattern := http.MethodGet + " " + channels.MaixCamIPCPath
+	handler := http.HandlerFunc(c.upgrade)
+	routes := map[string]http.Handler{pattern: handler}
+	if c.Name() != config.ChannelMaixCam {
+		routes[pattern+"/"+c.Name()] = handler
+	}
+	return routes
 }
 
 type bufferedConn struct {
@@ -100,12 +77,15 @@ type bufferedConn struct {
 	reader *bufio.Reader
 }
 
-func (c bufferedConn) Read(p []byte) (int, error) {
-	return c.reader.Read(p)
-}
+func (c bufferedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 
 func (c *MaixCamChannel) upgrade(w http.ResponseWriter, r *http.Request) {
 	const protocol = "picoclaw-maixcam"
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	if !r.ProtoAtLeast(1, 1) ||
 		!httpguts.HeaderValuesContainsToken(r.Header.Values("Connection"), "upgrade") ||
 		!strings.EqualFold(r.Header.Get("Upgrade"), protocol) {
@@ -123,7 +103,10 @@ func (c *MaixCamChannel) upgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	_, err = io.WriteString(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+protocol+"\r\n\r\n")
+	_, err = io.WriteString(
+		rw,
+		"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+protocol+"\r\n\r\n",
+	)
 	if err == nil {
 		err = rw.Flush()
 	}
@@ -135,30 +118,6 @@ func (c *MaixCamChannel) upgrade(w http.ResponseWriter, r *http.Request) {
 	c.acceptConnection(bufferedConn{Conn: conn, reader: rw.Reader})
 }
 
-func (c *MaixCamChannel) acceptConnections() {
-	logger.DebugC("maixcam", "Starting connection acceptor")
-
-	for {
-		select {
-		case <-c.ctx.Done():
-			logger.InfoC("maixcam", "Stopping connection acceptor")
-			return
-		default:
-			conn, err := c.listener.Accept()
-			if err != nil {
-				if c.IsRunning() {
-					logger.ErrorCF("maixcam", "Failed to accept connection", map[string]any{
-						"error": err.Error(),
-					})
-				}
-				return
-			}
-
-			c.acceptConnection(conn)
-		}
-	}
-}
-
 func (c *MaixCamChannel) acceptConnection(conn net.Conn) {
 	c.clientsMux.Lock()
 	if c.ctx.Err() != nil {
@@ -168,7 +127,6 @@ func (c *MaixCamChannel) acceptConnection(conn net.Conn) {
 	}
 	c.clients[conn] = true
 	c.clientsMux.Unlock()
-
 	logger.InfoCF("maixcam", "New connection from MaixCam device", map[string]any{
 		"remote_addr": conn.RemoteAddr().String(),
 	})
@@ -290,10 +248,6 @@ func (c *MaixCamChannel) Stop(ctx context.Context) error {
 	// Cancel context first to signal goroutines to exit
 	if c.cancel != nil {
 		c.cancel()
-	}
-
-	if c.listener != nil {
-		c.listener.Close()
 	}
 
 	c.clientsMux.Lock()

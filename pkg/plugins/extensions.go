@@ -7,6 +7,9 @@ import (
 	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 	"path/filepath"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/plugins/internal/pluginjson"
+	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 )
 
 type hookSpec struct {

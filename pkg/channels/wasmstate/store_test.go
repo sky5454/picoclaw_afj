@@ -140,7 +140,10 @@ func TestSeedNativeIsOneTimeAndUsesOnlyPrivateReplyLookup(t *testing.T) {
 	requireReply(t, store, fixtureChat, "unknown-message", "")
 	require.NoError(t, store.Close())
 	store = openFixture(t, home, fixtureAccount)
-	require.NoError(t, store.SeedNative(t.Context(), "must-not-overwrite", map[string]string{fixtureChat: "other context"}))
+	require.NoError(
+		t,
+		store.SeedNative(t.Context(), "must-not-overwrite", map[string]string{fixtureChat: "other context"}),
+	)
 	seeded := requireCursor(t, store, "legacy-page")
 	requireReply(t, store, fixtureChat, "", privateReply)
 	require.NoError(t, store.CommitPoll(t.Context(), seeded, "wasm-page", []PollMessage{
@@ -154,7 +157,10 @@ func TestSeedNativeIsOneTimeAndUsesOnlyPrivateReplyLookup(t *testing.T) {
 	attempt, _, err := usedForSending.BeginSend(t.Context(), "fixture-send")
 	require.NoError(t, err)
 	require.NotNil(t, attempt)
-	require.NoError(t, usedForSending.SeedNative(t.Context(), "must-not-seed", map[string]string{fixtureChat: privateReply}))
+	require.NoError(
+		t,
+		usedForSending.SeedNative(t.Context(), "must-not-seed", map[string]string{fixtureChat: privateReply}),
+	)
 	requireCursor(t, usedForSending, "")
 	requireReply(t, usedForSending, fixtureChat, "", "")
 }
@@ -164,7 +170,11 @@ func TestStateSurvivesAbruptProcessExit(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			home := t.TempDir()
 			child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDeliveryStateCrashChild$")
-			child.Env = append(os.Environ(), "PICOCLAW_WASMSTATE_CHILD_HOME="+home, "PICOCLAW_WASMSTATE_CHILD_SCENARIO="+scenario)
+			child.Env = append(
+				os.Environ(),
+				"PICOCLAW_WASMSTATE_CHILD_HOME="+home,
+				"PICOCLAW_WASMSTATE_CHILD_SCENARIO="+scenario,
+			)
 			output, err := child.CombinedOutput()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 24 {

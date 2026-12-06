@@ -13,7 +13,7 @@ It is the combined pipeline that decides:
 3. whether the turn should use the agent's primary model or a configured light model
 
 This document covers the runtime path in `pkg/routing` and its integration in `pkg/agent`.
-It does not describe the launcher's HTTP `ServeMux` routes or the frontend's TanStack Router files under `web/`.
+It does not describe the separate workbench backend's HTTP routes or its client-side router.
 
 ## Routing Layers
 
@@ -158,6 +158,7 @@ Only these dimension names survive normalization:
 - `space`
 - `chat`
 - `topic`
+- `conversation`
 - `sender`
 
 Invalid or duplicated entries are silently dropped.

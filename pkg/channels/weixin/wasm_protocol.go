@@ -16,7 +16,7 @@ import (
 // account credential and the destinations granted to each operation.
 type wasmProtocol struct {
 	guest interface {
-		Step(context.Context, channelwasm.Request) (channelwasm.Response, error)
+		Step(ctx context.Context, request channelwasm.Request) (channelwasm.Response, error)
 	}
 	client  *http.Client
 	baseURL string
@@ -47,11 +47,11 @@ func wasmOrigin(raw string) (string, error) {
 	return "https://" + strings.ToLower(u.Host), nil
 }
 
-type pluginFailure struct {
+type pluginProtocolError struct {
 	protocol channelwasm.ProtocolError
 }
 
-func (f *pluginFailure) Error() string { return "iLink channel plugin reported a protocol error" }
+func (f *pluginProtocolError) Error() string { return "iLink channel plugin reported a protocol error" }
 
 // step issues one operation. Network errors and malformed replies do not
 // include endpoint queries, response bodies, headers, or plugin-provided text.
@@ -78,7 +78,7 @@ func (p *wasmProtocol) step(ctx context.Context, op string, input map[string]str
 	reply, err := p.exchange(request)
 	if err != nil && op != channelwasm.OpSendText {
 		if op == channelwasm.OpLoginPoll {
-			return &pluginFailure{protocol: channelwasm.ProtocolError{Code: "poll_unavailable", Retryable: true}}
+			return &pluginProtocolError{protocol: channelwasm.ProtocolError{Code: "poll_unavailable", Retryable: true}}
 		}
 		return err
 	}
@@ -92,7 +92,9 @@ func (p *wasmProtocol) step(ctx context.Context, op string, input map[string]str
 	}
 	res, err = p.guest.Step(ctx, req)
 	if missingReceipt {
-		return &pluginFailure{protocol: channelwasm.ProtocolError{Code: "delivery_unknown", DeliveryUnknown: true}}
+		return &pluginProtocolError{
+			protocol: channelwasm.ProtocolError{Code: "delivery_unknown", DeliveryUnknown: true},
+		}
 	}
 	if err != nil {
 		return err
@@ -125,12 +127,18 @@ func stepFailure(raw json.RawMessage) error {
 	if json.Unmarshal(raw, &problem) != nil {
 		return errors.New("invalid iLink plugin error")
 	}
-	return &pluginFailure{protocol: problem}
+	return &pluginProtocolError{protocol: problem}
 }
 
-func (p *wasmProtocol) request(ctx context.Context, op string, in map[string]string, spec channelwasm.HTTP) (*http.Request, error) {
+func (p *wasmProtocol) request(
+	ctx context.Context,
+	op string,
+	in map[string]string,
+	spec channelwasm.HTTP,
+) (*http.Request, error) {
 	base := p.baseURL
-	method, endpoint, queryKey, queryValue := http.MethodPost, "", "", ""
+	method := http.MethodPost
+	var endpoint, queryKey, queryValue string
 	switch op {
 	case channelwasm.OpLoginStart:
 		method, endpoint, queryKey, queryValue = http.MethodGet, "get_bot_qrcode", "bot_type", "3"
@@ -152,12 +160,15 @@ func (p *wasmProtocol) request(ctx context.Context, op string, in map[string]str
 	}
 	u, err := url.Parse(spec.URL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Fragment != "" ||
-		"https://"+strings.ToLower(u.Host) != origin || spec.Method != method || u.EscapedPath() != "/ilink/bot/"+endpoint {
+		"https://"+strings.ToLower(
+			u.Host,
+		) != origin || spec.Method != method || u.EscapedPath() != "/ilink/bot/"+endpoint {
 		return nil, errors.New("iLink plugin requested a destination outside its operation")
 	}
 	if queryKey != "" {
-		values, err := url.ParseQuery(u.RawQuery)
-		if err != nil || len(values) != 1 || len(values[queryKey]) != 1 || values.Get(queryKey) != queryValue || spec.BodyText != "" {
+		values, queryErr := url.ParseQuery(u.RawQuery)
+		if queryErr != nil || len(values) != 1 || len(values[queryKey]) != 1 || values.Get(queryKey) != queryValue ||
+			spec.BodyText != "" {
 			return nil, errors.New("invalid iLink QR request")
 		}
 	} else if u.RawQuery != "" || u.ForceQuery || !json.Valid([]byte(spec.BodyText)) {

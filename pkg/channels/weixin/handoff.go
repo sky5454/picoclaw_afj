@@ -89,11 +89,15 @@ func (d weixinDeliveryState) readLegacy(ctx context.Context) (weixinCheckpoint, 
 	// Previous releases left both files writable and did not record which
 	// mode advanced last. Avoid guessing from timestamps or opaque cursors.
 	if cursor != "" && cursor != previous.Cursor {
-		return weixinCheckpoint{}, errors.New("legacy native and Wasm Weixin cursors disagree and have no ownership marker")
+		return weixinCheckpoint{}, errors.New(
+			"legacy native and Wasm Weixin cursors disagree and have no ownership marker",
+		)
 	}
 	for chat, token := range contexts {
 		if token != "" && token != previous.Contexts[chat] {
-			return weixinCheckpoint{}, errors.New("legacy native and Wasm Weixin reply state disagrees and has no ownership marker")
+			return weixinCheckpoint{}, errors.New(
+				"legacy native and Wasm Weixin reply state disagrees and has no ownership marker",
+			)
 		}
 	}
 	return weixinCheckpoint{Mode: weixinWasmMode}, nil
@@ -105,11 +109,11 @@ func (d weixinDeliveryState) openWasm(ctx context.Context) (*wasmstate.Store, er
 		return nil, err
 	}
 	if checkpoint.Mode == weixinWasmMode {
-		store, _, err := d.existingWasm(ctx)
-		if err != nil {
-			return nil, err
+		store, _, openErr := d.existingWasm(ctx)
+		if openErr != nil {
+			return nil, openErr
 		}
-		if err := d.save(checkpoint); err != nil {
+		if saveErr := d.save(checkpoint); saveErr != nil {
 			_ = store.Close()
 			return nil, errors.New("record private Wasm Weixin checkpoint")
 		}
@@ -117,7 +121,7 @@ func (d weixinDeliveryState) openWasm(ctx context.Context) (*wasmstate.Store, er
 	}
 	// Preserve native ownership even if this is a first migration from the
 	// old files and the process exits between importing and switching modes.
-	if err := d.save(checkpoint); err != nil {
+	if saveErr := d.save(checkpoint); saveErr != nil {
 		return nil, errors.New("record native Weixin checkpoint before Wasm handoff")
 	}
 	store, err := wasmstate.Open(ctx, d.home, config.ChannelWeixin, d.account)
@@ -152,7 +156,10 @@ func (d weixinDeliveryState) openNative(ctx context.Context) (weixinCheckpoint, 
 		}
 		if checkpoint.Mode == weixinWasmMode {
 			checkpoint = weixinCheckpoint{
-				Mode: weixinNativeMode, Cursor: previous.Cursor, Contexts: previous.Contexts, PendingWasm: previous.Pending,
+				Mode:        weixinNativeMode,
+				Cursor:      previous.Cursor,
+				Contexts:    previous.Contexts,
+				PendingWasm: previous.Pending,
 			}
 		}
 		if checkpoint.PendingWasm {
