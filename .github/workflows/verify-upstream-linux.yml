@@ -53,7 +53,8 @@ jobs:
           go test -count=1 -p 2 -parallel 2 -v ./pkg/gateway ./cmd/picoclaw/internal/gateway || status=1
           echo '::endgroup::'
           echo '::group::Bundled launcher IPC, reload, health, Pico and cron regressions'
-          go test -count=1 -p 2 -parallel 2 -v ./web/backend/api +            -run '^(TestLauncher(UsesGatewayIPC|RestartPreservesGatewayIPC)|TestStartGatewayLocked_ForwardsLauncherHostOverrideToGatewayEnv|TestValidateGatewayPidData(AcceptsHealthWhenMatcherInconclusive|RejectsHealthPidMismatchWhenMatcherInconclusive)|TestReloadGatewayAfterConfigSave.*|TestHandleWebSocketProxy(LoadsPidDataOnDemand|RejectsStalePidDataAfterProcessExit)|TestHandlePicoMediaProxyUsesRawBearerToken|TestCronProxy(ForwardsToGateway|ReturnsUnavailableWithoutGateway))$' || status=1
+          api_tests='^(TestLauncher(UsesGatewayIPC|RestartPreservesGatewayIPC)|TestStartGatewayLocked_ForwardsLauncherHostOverrideToGatewayEnv|TestValidateGatewayPidData(AcceptsHealthWhenMatcherInconclusive|RejectsHealthPidMismatchWhenMatcherInconclusive)|TestReloadGatewayAfterConfigSave.*|TestHandleWebSocketProxy(LoadsPidDataOnDemand|RejectsStalePidDataAfterProcessExit)|TestHandlePicoMediaProxyUsesRawBearerToken|TestCronProxy(ForwardsToGateway|ReturnsUnavailableWithoutGateway))$'
+          go test -count=1 -p 2 -parallel 2 -v ./web/backend/api -run "$api_tests" || status=1
           go test -count=1 -p 2 -parallel 2 ./web/backend -run '^$' || status=1
           echo '::endgroup::'
           exit "$status"
