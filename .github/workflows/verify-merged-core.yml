@@ -1,0 +1,29 @@
+name: Verify pre-merge Core baseline
+on:
+  push:
+    branches: [codex/verify-core-windows-parent-4a75fce]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: Full Go tests and A2A (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 4a75fcef35af62d0ad8132a014c6d67ef7a16d2e
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Generate Go files
+        run: go generate ./...
+      - name: Full Go tests
+        run: go test -tags goolm,stdjson ./...
+      - name: A2A integration
+        if: always()
+        run: go test -count=1 -v -tags goolm,stdjson -run A2A ./pkg/agent ./pkg/channels/a2a ./pkg/tools/integration
