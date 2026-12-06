@@ -1,0 +1,90 @@
+name: Linux verification for upstream PR 946
+
+on:
+  push:
+    branches:
+      - codex/ci-linux-upstream-wasm-pr946-546947be
+
+permissions:
+  contents: read
+
+env:
+  TARGET_SHA: 546947be8f44c675d42be28ab8c944b1cac77044
+  CGO_ENABLED: '0'
+  GOFLAGS: '-tags=goolm,stdjson'
+
+jobs:
+  linux-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: sky5454/picoclaw_afj
+          ref: 546947be8f44c675d42be28ab8c944b1cac77044
+          persist-credentials: false
+      - name: Verify the source identity and runner
+        id: verify
+        run: |
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          printf 'Verified source: %s\n' "$(git rev-parse HEAD)"
+          uname -srm
+          id
+          test "$(uname -s)" = Linux
+          test "$(id -u)" -ne 0
+      - uses: actions/setup-go@v7
+        id: toolchain
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Test the host, delivery state and Weixin QR
+        run: |
+          export PICOCLAW_HOME="$RUNNER_TEMP/picoclaw-pr946"
+          mkdir -m 700 "$PICOCLAW_HOME"
+          go version
+          status=0
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/plugins/channelwasm ./pkg/plugins/packageinfo ./pkg/channels/wasmstate ./pkg/channels/weixin || status=1
+          go test -count=1 -p 2 -parallel 2 -v ./pkg/gateway ./web/backend/api -run 'Test.*(Weixin|GatewayIPCStartsAndReloadsWithoutTCP)' || status=1
+          exit "$status"
+      - name: Run all 32 guest JavaScript contract tests
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node --version
+          node --test examples/plugins/weixin-ilink/plugin.test.js | tee "$RUNNER_TEMP/weixin-guest-tests.log"
+          grep -Eq '^# pass 32$' "$RUNNER_TEMP/weixin-guest-tests.log"
+      - name: Verify the compiler downloads and compile the public guest source
+        id: guest
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' && steps.toolchain.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/weixin-wasm-tools"
+          mkdir -m 700 "$tools"
+          extism='extism-js-x86_64-linux-v1.7.0.gz'
+          binaryen='binaryen-version_116-x86_64-linux.tar.gz'
+          curl --fail --show-error --silent --location --retry 2 --max-time 90 "https://github.com/extism/js-pdk/releases/download/v1.7.0/$extism" -o "$tools/$extism"
+          curl --fail --show-error --silent --location --retry 2 --max-time 120 "https://github.com/WebAssembly/binaryen/releases/download/version_116/$binaryen" -o "$tools/$binaryen"
+          curl --fail --show-error --silent --location --retry 2 --max-time 60 "https://github.com/WebAssembly/binaryen/releases/download/version_116/$binaryen.sha256" -o "$tools/$binaryen.sha256"
+          (
+            cd "$tools"
+            printf '%s  %s\n' 63b72da2f5e88655522dc21477de549f238a2f40546a69ce4e0fce7e78654035 "$extism" | sha256sum -c -
+            printf '%s  %s\n' "$(awk 'NR==1 { print $1 }' "$binaryen.sha256")" "$binaryen" | sha256sum -c -
+            gzip -dc "$extism" > extism-js
+            chmod 700 extism-js
+            tar -xzf "$binaryen"
+          )
+          export PATH="$tools:$tools/binaryen-version_116/bin:$PATH"
+          command -v extism-js wasm-opt wasm-merge
+          extism-js --version
+          wasm-opt --version
+          package="$RUNNER_TEMP/weixin-ilink-package"
+          mkdir -m 700 "$package"
+          cd examples/plugins/weixin-ilink
+          cp plugin.json "$package/plugin.json"
+          extism-js plugin.js -i plugin.d.ts -o "$package/channel.wasm"
+          sha256sum "$package/channel.wasm"
+          printf 'PICOCLAW_QA_WEIXIN_PACKAGE=%s\n' "$package" >> "$GITHUB_ENV"
+      - name: Run the actual Wasm guest against synthetic iLink
+        if: ${{ !cancelled() && steps.guest.outcome == 'success' }}
+        run: |
+          go test -count=1 -p 2 -parallel 1 -v -tags goolm,stdjson,weixin_wasm_integration -run '^TestWeixinWasmSyntheticAcceptance$' ./pkg/channels/weixin
