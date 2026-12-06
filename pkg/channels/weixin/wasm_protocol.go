@@ -77,6 +77,9 @@ func (p *wasmProtocol) step(ctx context.Context, op string, input map[string]str
 	}
 	reply, err := p.exchange(request)
 	if err != nil && op != channelwasm.OpSendText {
+		if op == channelwasm.OpLoginPoll {
+			return &pluginFailure{protocol: channelwasm.ProtocolError{Code: "poll_unavailable", Retryable: true}}
+		}
 		return err
 	}
 	// A send can reach iLink even when its HTTP reply does not reach us.
