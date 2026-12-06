@@ -1,0 +1,29 @@
+name: Verify merged Core
+on:
+  push:
+    branches: [codex/verify-core-full-a2a-d352c9f]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: Full Go tests and A2A (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: d352c9f3e2c70f8285e99cfef9cd59677518ff54
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Generate Go files
+        run: go generate ./...
+      - name: Full Go tests
+        run: go test -tags goolm,stdjson ./...
+      - name: A2A integration
+        if: always()
+        run: go test -count=1 -v -tags goolm,stdjson -run A2A ./pkg/agent ./pkg/channels/a2a ./pkg/tools/integration
